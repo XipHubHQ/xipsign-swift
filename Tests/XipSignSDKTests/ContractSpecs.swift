@@ -104,4 +104,13 @@ extension Specs {
         let whole = NSRange(expiry.startIndex..., in: expiry)
         #expect(form.firstMatch(in: expiry, range: whole)?.range == whole, "\(expiry)")
     }
+
+    // The document gives every time one pattern, which the SDK reads a time by, and no member is a
+    // bare day, which the SDK would read as no time.
+    @Test func everyTimeOfTheDocumentIsOfTheFormTheSDKReads() {
+        let patterns = Document.timePatterns
+        let read: Set<String> = [DateTimeForm.pattern.replacingOccurrences(of: "[0-9]", with: #"\d"#)]
+        #expect(patterns.keys.sorted() == ["date-time"])
+        #expect(patterns["date-time"] == read)
+    }
 }

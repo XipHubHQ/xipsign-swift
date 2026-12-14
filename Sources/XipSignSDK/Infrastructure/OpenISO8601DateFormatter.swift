@@ -8,15 +8,7 @@ public class OpenISO8601DateFormatter: DateFormatter, @unchecked Sendable {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ssZZZZZ"
-        return formatter
-    }()
-
-    static let withoutTime: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .iso8601)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.isLenient = false
         return formatter
     }()
 
@@ -25,6 +17,7 @@ public class OpenISO8601DateFormatter: DateFormatter, @unchecked Sendable {
         locale = Locale(identifier: "en_US_POSIX")
         timeZone = TimeZone(secondsFromGMT: 0)
         dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSSZZZZZ"
+        isLenient = false
     }
 
     override init() {
@@ -38,12 +31,12 @@ public class OpenISO8601DateFormatter: DateFormatter, @unchecked Sendable {
     }
 
     override public func date(from string: String) -> Date? {
+        guard DateTimeForm.holds(string) else {
+            return nil
+        }
         if let result = super.date(from: string) {
             return result
-        } else if let result = OpenISO8601DateFormatter.withoutSeconds.date(from: string) {
-            return result
         }
-
-        return OpenISO8601DateFormatter.withoutTime.date(from: string)
+        return OpenISO8601DateFormatter.withoutSeconds.date(from: string)
     }
 }

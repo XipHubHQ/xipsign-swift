@@ -1,7 +1,7 @@
 // What a call reads. The API sends null for a member it has no value for yet, as an envelope not yet
 // signed or sealed, a last page, or a session or a draft whose address was given once, and the SDK
-// reads each as nil. A path parameter is one segment of the path. And an id that names no envelope
-// never reads another route's answer as a value.
+// reads each as nil. A path parameter is one segment of the path. An id that names no envelope never
+// reads another route's answer as a value. And a time is read only in the document's form.
 
 import Foundation
 import Testing
@@ -103,5 +103,47 @@ extension Specs {
             }
             #expect(cause as? XipSignError == .unreadableAnswer, "\(operation.id)")
         }
+    }
+
+    @Test(
+        "A time in any form but the document's is read as none",
+        arguments: [
+            "2026-12-14", "2026-12-14T10:00:00", "2026-12-14T10:00Z", "2026-12-14 10:00:00Z",
+            "2026-12-14t10:00:00z", "2026-12-14T10:00:00+0100", "2026-12-14T10:00:00+01",
+            "2026-02-30T10:00:00Z", "2027-02-29T10:00:00Z", "2026-12-14T24:00:00Z", "2026-12-14T23:59:60Z",
+            "2026-12-14T10:00:00.Z", " 2026-12-14T10:00:00Z", "2026-12-14T10:00:00Z ", "2026-12-14T10:00:00Z\n",
+            "\u{FF12}\u{FF10}\u{FF12}\u{FF16}-12-14T10:00:00Z", "\u{0662}\u{0660}\u{0662}\u{0666}-12-14T10:00:00Z",
+            "2026-1-14T10:00:00Z", "",
+        ]
+    )
+    func aTimeInAnotherFormIsReadAsNone(time: String) {
+        #expect(Self.failedAt(time) == nil)
+    }
+
+    @Test(
+        "A time of the document's form is read as the instant it names",
+        arguments: [
+            ("2026-12-14T10:00:00Z", 1_797_242_400),
+            ("2026-12-14T10:00:00.5Z", 1_797_242_400.5),
+            ("2026-12-14T10:00:00.250000Z", 1_797_242_400.25),
+            ("2026-12-14T10:00:00+01:00", 1_797_238_800),
+            ("2026-12-14T10:00:00-05:30", 1_797_262_200),
+            ("2028-02-29T00:00:00Z", 1_835_395_200),
+            ("2000-02-29T23:59:59Z", 951_868_799),
+        ] as [(String, TimeInterval)]
+    )
+    func aTimeOfTheDocumentsFormIsRead(time: String, seconds: TimeInterval) {
+        #expect(Self.failedAt(time)?.timeIntervalSince1970 == seconds)
+    }
+
+    /// The time a seal's failure is read at, by the coder every call reads its answer with, or nil
+    /// where its text is read as no time.
+    private static func failedAt(_ time: String) -> Date? {
+        guard let body = try? JSONSerialization.data(withJSONObject: ["code": "x", "failed_at": time]),
+              case let .success(failure) = CodableHelper().decode(EnvelopeSealFailure.self, from: body)
+        else {
+            return nil
+        }
+        return failure.failedAt
     }
 }

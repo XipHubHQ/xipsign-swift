@@ -98,6 +98,13 @@ enum Document {
         return (properties?[member] as? [String: Any])?["pattern"] as? String
     }
 
+    /// The patterns of every member whose format is a date or a time, by that format.
+    static var timePatterns: [String: Set<String>] {
+        var found: [String: Set<String>] = [:]
+        collectTimePatterns(in: read(), into: &found)
+        return found
+    }
+
     /// The names of the public functions a source file declares.
     static func publicFunctions(in file: String) throws -> [String] {
         try String(contentsOf: repository.appendingPathComponent(file), encoding: .utf8)
@@ -161,6 +168,21 @@ enum Document {
             preconditionFailure("openapi.json could not be read.")
         }
         return document
+    }
+
+    private static func collectTimePatterns(in value: Any, into found: inout [String: Set<String>]) {
+        if let object = value as? [String: Any] {
+            if let format = object["format"] as? String, format == "date" || format == "date-time" {
+                found[format, default: []].insert(object["pattern"] as? String ?? "")
+            }
+            for member in object.values {
+                collectTimePatterns(in: member, into: &found)
+            }
+        } else if let list = value as? [Any] {
+            for member in list {
+                collectTimePatterns(in: member, into: &found)
+            }
+        }
     }
 
     /// What a member holds, followed where it is a reference.

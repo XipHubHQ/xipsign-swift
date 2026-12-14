@@ -201,6 +201,26 @@ if ! jq -Rsj '
 fi
 cat "$work/plain.swift" > "$models"
 
+# A time is read only in the one form the API writes it in, RFC 3339's date, time and offset: the
+# generator's reader of a time takes a bare day too, as midnight in UTC. The day's formatter goes,
+# both formatters are strict whatever the platform's default, and a text that isn't of the
+# document's pattern for a time, DateTimeForm's, is read as no time, so its answer isn't read.
+dates=$sources/Infrastructure/OpenISO8601DateFormatter.swift
+if ! jq -Rsj '
+  def once($text; $with): split($text) | if length == 2 then join($with) else error("not once") end;
+  once("        return formatter\n    }()\n\n    static let withoutTime: DateFormatter = {\n        let formatter = DateFormatter()\n        formatter.calendar = Calendar(identifier: .iso8601)\n        formatter.locale = Locale(identifier: \"en_US_POSIX\")\n        formatter.timeZone = TimeZone(secondsFromGMT: 0)\n        formatter.dateFormat = \"yyyy-MM-dd\"\n        return formatter\n    }()\n";
+    "        formatter.isLenient = false\n        return formatter\n    }()\n")
+  | once("ZZZZZ\"\n    }\n\n    override init() {\n"; "ZZZZZ\"\n        isLenient = false\n    }\n\n    override init() {\n")
+  | once("        if let result = super.date(from: string) {\n            return result\n        } else if let result = OpenISO8601DateFormatter.withoutSeconds.date(from: string) {\n            return result\n        }\n\n        return OpenISO8601DateFormatter.withoutTime.date(from: string)\n";
+    "        guard DateTimeForm.holds(string) else {\n            return nil\n        }\n"
+    + "        if let result = super.date(from: string) {\n            return result\n        }\n"
+    + "        return OpenISO8601DateFormatter.withoutSeconds.date(from: string)\n")
+' "$dates" > "$work/plain.swift"; then
+  echo "openapi-generator wrote its reader of a time another way: see how a time is read in the API's form alone." >&2
+  exit 1
+fi
+cat "$work/plain.swift" > "$dates"
+
 # The SDK prints nothing and keeps no switch to: a request is never written out whole, the key
 # among its headers. It leaves no marker, and no comment holds an HTML entity, the generator's head or
 # the lines above.
