@@ -240,6 +240,25 @@ extension Specs {
         #expect(StandIn.seen.count == 1)
     }
 
+    @Test(
+        "A refusal keeps its headers, its Retry-After among them",
+        arguments: [(429, "rate_limit_exceeded"), (503, "service_unavailable")] as [(Int, String)]
+    )
+    func aRefusalKeepsItsRetryAfter(status: Int, code: String) async throws {
+        StandIn.begin(.of(
+            status, Data(Answers.refusal(code).utf8), ["Content-Type": "application/json", "Retry-After": "30"]
+        ))
+        let client = try Specs.client()
+        let failure = await Specs.failure { try await client.getEnvelope(id: Answers.id) }
+        guard case let .error(seen, _, response, _)? = failure else {
+            Issue.record("The call went through.")
+            return
+        }
+        #expect(seen == status)
+        #expect(failure?.refusal?.code == code)
+        #expect((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After") == "30")
+    }
+
     @Test func aCallIsCutOffAtItsSecondsWhileItsAnswerKeepsComing() async throws {
         StandIn.begin(.keepsSending(for: 10, "{}"))
         let client = try Specs.client(timeout: 1)
