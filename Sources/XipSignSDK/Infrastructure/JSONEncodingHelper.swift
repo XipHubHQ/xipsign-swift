@@ -1,5 +1,3 @@
-// From openapi-generator 7.17.0's swift6 template, changed for this SDK: its head is cut, and an encoding error is not printed.
-
 import Foundation
 
 open class JSONEncodingHelper {
