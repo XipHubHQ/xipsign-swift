@@ -7,6 +7,9 @@ enum Messages {
     /// `XipSignError.notHTTPS`'s: baseURL named an address the key would go to in the clear.
     static let notHTTPS = "baseURL needs an https address."
 
+    /// `XipSignError.notJSON`'s: a request's Content-Type, the developer's own, isn't JSON.
+    static let notJSON = "A request's Content-Type needs to be application/json."
+
     /// `XipSignError.unreadableAnswer`'s: a call's answer can't be read as the API's.
     static let answerUnreadable = "The answer couldn't be read."
 

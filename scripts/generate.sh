@@ -164,6 +164,23 @@ if ! jq -Rsj '
   exit 1
 fi
 cat "$work/plain.swift" > "$sessions"
+
+# Where a request's Content-Type is none of those the generator encodes, it stops the app. Each call
+# sends JSON, so only a Content-Type of the developer's own, from customHeaders or addHeader, can be
+# one: the call fails with XipSignError.notJSON instead, as the generator fails a request it can't
+# make, and nothing is sent.
+if ! jq -Rsj '
+  def once($text; $with): split($text) | if length == 2 then join($with) else error("not once") end;
+  once("                fatalError(\"Unsupported Media Type - \\(contentType)\")\n";
+    "                self.apiConfiguration.apiResponseQueue.async {\n"
+    + "                    completion(.failure(ErrorResponse.error(415, nil, nil, XipSignError.notJSON)))\n"
+    + "                }\n"
+    + "                return requestTask\n")
+' "$sessions" > "$work/plain.swift"; then
+  echo "openapi-generator wrote its check of a request's Content-Type another way: see how a call fails where it isn't JSON." >&2
+  exit 1
+fi
+cat "$work/plain.swift" > "$sessions"
 encoding=$sources/Infrastructure/JSONDataEncoding.swift
 if ! jq -Rsj '
   def once($text; $with): split($text) | if length == 2 then join($with) else error("not once") end;

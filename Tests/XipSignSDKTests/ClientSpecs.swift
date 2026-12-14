@@ -225,4 +225,25 @@ extension Specs {
         #expect(data == nil && response == nil)
         #expect(StandIn.seen.isEmpty)
     }
+
+    @Test func aCallWhoseContentTypeIsntJSONFailsAndSendsNothing() async throws {
+        StandIn.begin(.json(200, "{}"))
+        let configuration = XipSignConfiguration(
+            base: "https://sign.example.com", key: Answers.key, timeout: 5, standIn: [StandIn.self]
+        )
+        configuration.customHeaders = ["Content-Type": "text/plain"]
+        let failure = await Specs.failure {
+            try await XipSignAPI.voidEnvelope(
+                id: Answers.id, idempotencyKey: Answers.once, apiConfiguration: configuration
+            )
+        }
+        guard case let .error(status, data, response, cause)? = failure else {
+            Issue.record("The call went through.")
+            return
+        }
+        #expect(cause as? XipSignError == .notJSON)
+        #expect(status == 415)
+        #expect(data == nil && response == nil)
+        #expect(StandIn.seen.isEmpty)
+    }
 }

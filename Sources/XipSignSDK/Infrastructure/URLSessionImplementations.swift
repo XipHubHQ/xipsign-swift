@@ -119,7 +119,10 @@ open class URLSessionRequestBuilder<T>: RequestBuilder<T>, @unchecked Sendable {
             } else if contentType.hasPrefix("application/octet-stream") || contentType.hasPrefix("image/") {
                 encoding = OctetStreamEncoding()
             } else {
-                fatalError("Unsupported Media Type - \(contentType)")
+                self.apiConfiguration.apiResponseQueue.async {
+                    completion(.failure(ErrorResponse.error(415, nil, nil, XipSignError.notJSON)))
+                }
+                return requestTask
             }
         }
 
