@@ -136,6 +136,17 @@ def named($document): . as $ref | $document | getpath($ref | ltrimstr("#/") | sp
   then error("openapi.json's schemas hold a choice of shapes this filter doesn't know: see how the SDK should read it before generating it")
   else . end
 
+# A member that may be null and that its schema requires is one Swift's own decoding of the model reads
+# as nil where an answer leaves it out. Each schema that holds one is marked, so that
+# templates/required-nullable-members.mustache writes its model a reader of its own: null is nil, and
+# an answer that leaves the member out can't be read.
+| .components.schemas |= walk(
+    if type == "object" and (.properties? | type) == "object"
+       and any((.required? // [])[]? as $name | .properties[$name]? | objects;
+         any(.anyOf[]?; . == {"type": "null"}) or ((.type? | type) == "array" and any(.type[]; . == "null")))
+    then . + {"x-xipsign-required-nullable": true}
+    else . end)
+
 # An address an answer holds is its own credential, which reads or opens what it names with no key:
 # SealedCopyDownload's url reads the sealed copy, SigningSession's embed_url opens the signing page
 # as its signer and DraftCreated's prepare_url opens the draft. XipSignPrinted.swift has the three

@@ -24,7 +24,11 @@ let package = Package(
             dependencies: [.product(name: "Crypto", package: "swift-crypto")],
             path: "Sources/XipSignSDK"
         ),
-        .testTarget(name: "XipSignSDKTests", dependencies: ["XipSignSDK"], path: "Tests/XipSignSDKTests"),
+        .testTarget(
+            name: "XipSignSDKTests",
+            dependencies: ["XipSignSDK", .product(name: "Crypto", package: "swift-crypto")],
+            path: "Tests/XipSignSDKTests"
+        ),
     ],
     swiftLanguageModes: [.v6]
 )

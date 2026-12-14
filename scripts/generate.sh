@@ -221,6 +221,31 @@ if ! jq -Rsj '
 fi
 cat "$work/plain.swift" > "$dates"
 
+# A member that may be null and that its schema requires is one the generator writes as an Optional
+# that encode(to:) writes with encode, not encodeIfPresent, and Swift's own decoding of the model reads
+# it as nil where an answer leaves it out. scripts/sdk-document.jq marks each schema that holds one, and
+# templates/required-nullable-members.mustache writes each marked model a reader of its own, in
+# RequiredNullableMembers.swift: the models it reads are the ones the generator wrote with such a
+# member, no fewer and no more.
+readers=$sources/Models/RequiredNullableMembers.swift
+grep -E '^Sources/XipSignSDK/Models/[A-Za-z0-9_]+[.]swift$' .openapi-generator/FILES |
+  while IFS= read -r file; do
+    if [ "$file" != "$readers" ]; then
+      model=${file##*/}
+      jq -Rsr --arg model "${model%.swift}" '
+        split("\n") as $lines
+        | [$lines[] | capture("^    public private[(]set[)] var (?<name>[A-Za-z0-9_]+): .*[?]$").name] as $optional
+        | [$lines[] | capture("^        try container[.]encode[(](?<name>[A-Za-z0-9_]+), forKey: ").name] as $encoded
+        | if any($optional[]; IN($encoded[])) then $model else empty end
+      ' "$file"
+    fi
+  done > "$work/wanted"
+sed -n 's/^extension \([A-Za-z0-9_]*\) {$/\1/p' "$readers" > "$work/read"
+if [ "$(sort "$work/wanted")" != "$(sort "$work/read")" ]; then
+  echo "openapi-generator wrote a member the document requires that may be null in models other than those templates/required-nullable-members.mustache reads: see how each is read." >&2
+  exit 1
+fi
+
 # The SDK prints nothing and keeps no switch to: a request is never written out whole, the key
 # among its headers. It leaves no marker, and no comment holds an HTML entity, the generator's head or
 # the lines above.

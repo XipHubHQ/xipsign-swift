@@ -1,5 +1,6 @@
 // The API's document, openapi.json at the repository's root, as far as the specs read it: each
-// operation the SDK offers, what its request is made of, and the document's own examples.
+// operation the SDK offers, what its request is made of, the document's own examples, and the members
+// an answer must hold that may be null.
 
 import Foundation
 
@@ -16,6 +17,9 @@ struct OfferedOperation: Sendable {
     let status: Int
     /// The document's example of the answer, empty where the answer has no body.
     let answer: Data
+    /// Each member the answer must hold that may be null, at any depth, by its path: each name, "[]"
+    /// standing for each item of a list.
+    let mayBeNull: [[String]]
     let headers: [String: String]
 
     /// What a request sends that the document doesn't ask for, or lacks that it does.
@@ -161,6 +165,76 @@ enum Document {
         return []
     }
 
+    /// Each member a schema of the document requires that may be null, at any depth, by its path.
+    static func mayBeNull(inSchema name: String) -> [[String]] {
+        mayBeNull(in: ["$ref": "#/components/schemas/" + name], at: [], in: read())
+    }
+
+    /// Each value at a member's path in an answer, one for each item of a list where the path says "[]".
+    static func values(at path: [String], in value: Any) -> [Any] {
+        guard let name = path.first else {
+            return [value]
+        }
+        let rest = Array(path.dropFirst())
+        if name == "[]" {
+            return (value as? [Any] ?? []).flatMap { values(at: rest, in: $0) }
+        }
+        guard let member = (value as? [String: Any])?[name] else {
+            return []
+        }
+        return values(at: rest, in: member)
+    }
+
+    /// An answer with the member at a path set to null, or left out, in each item of a list where the
+    /// path says "[]".
+    static func changing(_ path: [String], in value: Any, toNull: Bool) -> Any {
+        guard let name = path.first else {
+            return value
+        }
+        let rest = Array(path.dropFirst())
+        if name == "[]" {
+            return (value as? [Any] ?? []).map { changing(rest, in: $0, toNull: toNull) }
+        }
+        guard var object = value as? [String: Any] else {
+            return value
+        }
+        if !rest.isEmpty {
+            if let member = object[name] {
+                object[name] = changing(rest, in: member, toNull: toNull)
+            }
+        } else if toNull {
+            object[name] = NSNull()
+        } else {
+            object.removeValue(forKey: name)
+        }
+        return object
+    }
+
+    /// The members the schema `value` requires that may be null, each by its path from `path`. A member
+    /// may be null where its type is a list that holds "null", or it is anyOf a schema and null.
+    private static func mayBeNull(in value: Any?, at path: [String], in document: [String: Any]) -> [[String]] {
+        let schema = followed(value, in: document)
+        var found: [[String]] = []
+        for choice in schema["anyOf"] as? [Any] ?? [] {
+            found += mayBeNull(in: choice, at: path, in: document)
+        }
+        if let items = schema["items"] {
+            found += mayBeNull(in: items, at: path + ["[]"], in: document)
+        }
+        let required = schema["required"] as? [String] ?? []
+        for (name, member) in schema["properties"] as? [String: Any] ?? [:] {
+            let held = followed(member, in: document)
+            let types = held["type"] as? [String] ?? []
+            let choices = held["anyOf"] as? [[String: Any]] ?? []
+            let takesNull = types.contains("null") || choices.contains { $0["type"] as? String == "null" }
+            if required.contains(name) && takesNull {
+                found.append(path + [name])
+            }
+            found += mayBeNull(in: member, at: path + [name], in: document)
+        }
+        return found.sorted { $0.joined(separator: ".") < $1.joined(separator: ".") }
+    }
+
     private static func read() -> [String: Any] {
         guard let data = try? Data(contentsOf: repository.appendingPathComponent("openapi.json")),
               let document = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -230,9 +304,11 @@ enum Document {
         let response = followed(responses[status], in: document)
         let content = response["content"] as? [String: Any] ?? [:]
         var answer = Data()
+        var mayBeNull: [[String]] = []
         var headers: [String: String] = [:]
         if let json = content["application/json"] as? [String: Any] {
             answer = written(json["example"])
+            mayBeNull = Document.mayBeNull(in: json["schema"], at: [], in: document)
             headers["Content-Type"] = "application/json"
         }
         return OfferedOperation(
@@ -244,6 +320,7 @@ enum Document {
             request: request,
             status: Int(status) ?? 0,
             answer: answer,
+            mayBeNull: mayBeNull,
             headers: headers
         )
     }

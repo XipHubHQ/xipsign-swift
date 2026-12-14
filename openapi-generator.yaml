@@ -3,13 +3,19 @@
 # installs, the package's name, its platforms and its targets, is Package.swift's alone: the generator
 # writes those only into files the repository doesn't keep.
 library: urlsession
-# The templates of the SDK's own: client-calls.mustache, which writes XipSignClient's calls, and the
-# JSON encoding helper, which prints an encoding error's text where the SDK prints nothing.
+# The templates of the SDK's own: client-calls.mustache, which writes XipSignClient's calls;
+# required-nullable-members.mustache, which writes the reader of each model that holds a member the
+# document requires that may be null; and the JSON encoding helper, which prints an encoding error's
+# text where the SDK prints nothing.
 templateDir: templates
 files:
   client-calls.mustache:
     templateType: API
     destinationFilename: Calls.swift
+  required-nullable-members.mustache:
+    templateType: SupportingFiles
+    folder: Sources/XipSignSDK/Models
+    destinationFilename: RequiredNullableMembers.swift
 # The SDK's version, which scripts/generate.sh writes into ApiVersion.swift for the user agent each
 # request names. A release names it here and in its tag.
 podVersion: 0.1.0

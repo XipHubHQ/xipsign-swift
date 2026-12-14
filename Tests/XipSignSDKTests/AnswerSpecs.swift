@@ -1,73 +1,65 @@
-// What a call reads. The API sends null for a member it has no value for yet, as an envelope not yet
-// signed or sealed, a last page, or a session or a draft whose address was given once, and the SDK
-// reads each as nil. A path parameter is one segment of the path. An id that names no envelope never
-// reads another route's answer as a value. And a time is read only in the document's form.
+// What a call reads. A member an answer must hold that may be null, as an envelope's sealed copy before
+// it is sealed or a page's next cursor on the last page, is read as nil where the answer holds null,
+// and an answer that leaves it out can't be read. A path parameter is one segment of the path. An id
+// that names no envelope never reads another route's answer as a value. And a time is read only in
+// the document's form.
 
 import Foundation
 import Testing
 
 @testable import XipSignSDK
 
+/// A member an answer must hold that may be null, as the document has it, and the call whose example
+/// answer holds it.
+struct MayBeNull: Sendable, CustomTestStringConvertible {
+    let operation: OfferedOperation
+    /// Where the member is in the answer: each name, "[]" standing for each item of a list.
+    let path: [String]
+
+    var testDescription: String { operation.id + " " + path.joined(separator: ".") }
+
+    /// Each one the document gives, in the answer of each call the SDK offers.
+    static let all: [MayBeNull] = Document.offered.flatMap { operation in
+        operation.mayBeNull.map { MayBeNull(operation: operation, path: $0) }
+    }
+}
+
 extension Specs {
-    private static let envelope = #"""
-        {"id":"01JF8Q4ZK3M7T2V9W5X1YH0RAB","title":"Closing agreement, 12 Alder Court","status":"sent",
-         "seal_failure":null,"sealed_copy":null,"routing":"in_order","created_at":"2026-12-10T14:02:11.000Z",
-         "expires_at":"2027-01-09T14:02:11.000Z",
-         "documents":[{"id":"01JF8Q4ZK3M7T2V9W5X1YH0RAC","name":"Closing agreement.pdf","content_type":"application/pdf",
-          "size_bytes":214310,"sha256":"b7da50ac77d2dabfbcb0375f0ac15aab948283537ee4b7860a0f4dc31c81382d"}],
-         "recipients":[{"id":"01JF8Q4ZK3M7T2V9W5X1YH0RAD","order":1,"name":"Jordan Reyes","email":"jordan.reyes@example.com",
-          "role":"signer","status":"sent","signed_at":null,"declined_at":null,"decline_reason":null}]}
-        """#
-
-    private static let page = #"""
-        {"data":[{"id":"01JF8Q4ZK3M7T2V9W5X1YH0RAB","title":"Closing agreement, 12 Alder Court","status":"sent",
-          "recipients":["Jordan Reyes"],"waiting_on":["Jordan Reyes"],"declined_by":null,
-          "updated_at":"2026-12-10T14:02:11.000Z","state":"waiting"}],
-         "has_more":false,"next_cursor":null,"previous_cursor":null}
-        """#
-
-    private static let session = #"""
-        {"id":"s","envelope_id":"e","recipient_id":"r","origin":"https://app.example.com","embed_url":null,
-         "expires_at":"2026-12-10T14:32:11.000Z"}
-        """#
-
-    private static let draft = #"""
-        {"id":"d","prepare_url":null,"expires_at":"2026-12-10T14:58:40.000Z"}
-        """#
-
-    @Test func anEnvelopeNotYetSignedOrSealedIsRead() async throws {
-        StandIn.begin(.json(200, Self.envelope))
-        let envelope = try await Specs.client().getEnvelope(id: Answers.id)
-        #expect(envelope.sealedCopy == nil)
-        #expect(envelope.sealFailure == nil)
-        let recipient = try #require(envelope.recipients.first)
-        #expect(recipient.signedAt == nil)
-        #expect(recipient.declinedAt == nil)
-        #expect(recipient.declineReason == nil)
+    // The document's answers and its webhooks' event hold such members, so that the specs that read
+    // them have cases.
+    @Test func theDocumentsAnswersAndEventHoldMembersThatMayBeNull() {
+        #expect(!MayBeNull.all.isEmpty)
+        #expect(!Document.mayBeNull(inSchema: "WebhookEvent").isEmpty)
     }
 
-    @Test func aLastPageIsRead() async throws {
-        StandIn.begin(.json(200, Self.page))
-        let page = try await Specs.client().listEnvelopes()
-        #expect(page.nextCursor == nil)
-        #expect(page.previousCursor == nil)
-        #expect(page.data.first?.declinedBy == nil)
-    }
-
-    @Test func aSessionAndADraftAnsweredAgainAreRead() async throws {
+    @Test(
+        "A member an answer must hold that may be null is read as nil, and an answer that leaves it out can't be read",
+        arguments: MayBeNull.all
+    )
+    func aMemberThatMayBeNullIsReadAsNilAndCantBeLeftOut(_ given: MayBeNull) async throws {
+        let operation = given.operation
+        let example = try JSONSerialization.jsonObject(with: operation.answer)
+        try #require(!Document.values(at: given.path, in: example).isEmpty, "The example doesn't hold it.")
         let client = try Specs.client()
-        StandIn.begin(.json(201, Self.session))
-        let session = try await client.createSigningSession(
-            id: Answers.id,
-            idempotencyKey: Answers.once,
-            createSigningSession: CreateSigningSession(recipientId: "r", origin: "https://app.example.com")
-        )
-        #expect(session.embedUrl == nil)
-        let example = try #require(Document.offered.first { $0.id == "createDraft" }).request
-        let request = try CodableHelper().decode(CreateDraft.self, from: example).get()
-        StandIn.begin(.json(201, Self.draft))
-        let draft = try await client.createDraft(idempotencyKey: Answers.once, createDraft: request)
-        #expect(draft.prepareUrl == nil)
+
+        let withNull = Document.changing(given.path, in: example, toNull: true)
+        StandIn.begin(.of(operation.status, try JSONSerialization.data(withJSONObject: withNull), operation.headers))
+        let read = try await Specs.call(operation.id, client, operation.request)
+        let model = try #require(read)
+        let written = try JSONSerialization.jsonObject(with: try CodableHelper().encode(model).get())
+        let values = Document.values(at: given.path, in: written)
+        let readAsNil = !values.isEmpty && values.allSatisfy { $0 is NSNull }
+        #expect(readAsNil, "Read as a value where the answer holds null.")
+
+        let without = Document.changing(given.path, in: example, toNull: false)
+        StandIn.begin(.of(operation.status, try JSONSerialization.data(withJSONObject: without), operation.headers))
+        let failure = await Specs.failure { try await Specs.call(operation.id, client, operation.request) }
+        guard case let .error(status, data, response, cause)? = failure else {
+            Issue.record("Read where the answer leaves it out.")
+            return
+        }
+        #expect(status == operation.status && data == nil && response == nil)
+        #expect(cause as? XipSignError == .unreadableAnswer)
     }
 
     @Test(

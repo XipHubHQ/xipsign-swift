@@ -1,3 +1,4 @@
+import Crypto
 import Foundation
 import Testing
 
@@ -100,5 +101,50 @@ struct WebhookSpecs {
         } catch {
             #expect(error.reason == .toleranceInvalid)
         }
+    }
+
+    // An event whose envelope leaves out a member it must hold that may be null, as its sealed copy,
+    // isn't an event: the check refuses it as body_invalid, where the same event whole is taken. Each is
+    // signed as XipSign signs a request, under a taken case's secret, at its instant.
+    @Test(
+        "An event that leaves out a member it must hold that may be null is refused as body_invalid",
+        arguments: Document.mayBeNull(inSchema: "WebhookEvent")
+    )
+    func anEventThatLeavesOutAMemberThatMayBeNullIsRefused(path: [String]) throws {
+        let given = try #require(WebhookCase.all.first { $0.reason == nil && $0.toleranceSeconds == nil })
+        let event = try JSONSerialization.jsonObject(with: Data(given.body.utf8))
+        try #require(!Document.values(at: path, in: event).isEmpty, "The case's event doesn't hold it.")
+        let bodies: [(Any, Bool)] = [(event, true), (Document.changing(path, in: event, toNull: false), false)]
+        for (body, taken) in bodies {
+            let data = try JSONSerialization.data(withJSONObject: body)
+            let headers = try Self.headers(signing: data, as: given)
+            do throws(WebhookVerificationError) {
+                _ = try verifyWebhook(
+                    at: Date(timeIntervalSince1970: TimeInterval(given.now)),
+                    body: data,
+                    headers: headers,
+                    secrets: given.secrets,
+                    toleranceSeconds: webhookToleranceSeconds
+                )
+                #expect(taken, "Taken with \(path.joined(separator: ".")) left out.")
+            } catch {
+                #expect(!taken && error.reason == .bodyInvalid, "Refused for \(error.reason.rawValue).")
+            }
+        }
+    }
+
+    /// A case's headers, its signature made again for `body` under its first secret, as XipSign signs a
+    /// request: the base64 HMAC-SHA256 of its webhook-id, a dot, its webhook-timestamp, a dot and the body.
+    private static func headers(signing body: Data, as given: WebhookCase) throws -> [String: String] {
+        let secret = try #require(given.secrets.first)
+        let key = try #require(Data(base64Encoded: String(secret.dropFirst("whsec_".count))))
+        var headers = given.headers
+        let id = try #require(headers["webhook-id"])
+        let timestamp = try #require(headers["webhook-timestamp"])
+        var signed = Data("\(id).\(timestamp).".utf8)
+        signed.append(body)
+        let code = HMAC<SHA256>.authenticationCode(for: signed, using: SymmetricKey(data: key))
+        headers["webhook-signature"] = "v1," + Data(code).base64EncodedString()
+        return headers
     }
 }

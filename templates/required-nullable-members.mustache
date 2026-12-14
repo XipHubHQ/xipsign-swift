@@ -1,0 +1,22 @@
+// Written by scripts/generate.sh from openapi.json. Each of these models holds a member the API's
+// document requires that may be null, which Swift's own decoding would read as nil where an answer
+// leaves it out: here null is nil, and an answer that leaves the member out can't be read. Do not edit.
+
+import Foundation
+{{#models}}
+{{#model}}
+{{#vendorExtensions.x-xipsign-required-nullable}}
+
+extension {{{classname}}} {
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            {{#allVars}}
+            {{{name}}}: container.decode{{^required}}IfPresent{{/required}}({{{datatypeWithEnum}}}{{#required}}{{#isNullable}}?{{/isNullable}}{{/required}}.self, forKey: .{{{name}}}){{^-last}},{{/-last}}
+            {{/allVars}}
+        )
+    }
+}
+{{/vendorExtensions.x-xipsign-required-nullable}}
+{{/model}}
+{{/models}}

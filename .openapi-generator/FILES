@@ -36,6 +36,7 @@ Sources/XipSignSDK/Models/EnvelopeRecipientsInner.swift
 Sources/XipSignSDK/Models/EnvelopeSealFailure.swift
 Sources/XipSignSDK/Models/EnvelopeSealedCopy.swift
 Sources/XipSignSDK/Models/EnvelopeVoided.swift
+Sources/XipSignSDK/Models/RequiredNullableMembers.swift
 Sources/XipSignSDK/Models/SealedCopyDownload.swift
 Sources/XipSignSDK/Models/SearchEnvelopes.swift
 Sources/XipSignSDK/Models/SigningSession.swift
