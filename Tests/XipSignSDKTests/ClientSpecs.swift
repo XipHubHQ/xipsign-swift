@@ -51,6 +51,34 @@ extension Specs {
         #expect(try XipSignClient.address(url) == kept)
     }
 
+    @Test(
+        "A timeout is whole seconds, rounded up, from one to the longest, which one not finite takes",
+        arguments: [
+            (1, 1),
+            (90.5, 91),
+            (0.5, 1),
+            (0, 1),
+            (-1, 1),
+            (XipSignClient.longestTimeoutSeconds, XipSignClient.longestTimeoutSeconds),
+            (XipSignClient.longestTimeoutSeconds + 1, XipSignClient.longestTimeoutSeconds),
+            (1e300, XipSignClient.longestTimeoutSeconds),
+            (TimeInterval.infinity, XipSignClient.longestTimeoutSeconds),
+            (-TimeInterval.infinity, XipSignClient.longestTimeoutSeconds),
+            (TimeInterval.nan, XipSignClient.longestTimeoutSeconds),
+        ] as [(TimeInterval, TimeInterval)]
+    )
+    func aCallsTimeoutIsHeldToWholeSeconds(given: TimeInterval, taken: TimeInterval) throws {
+        let session = try XipSignClient(apiKey: Answers.key, timeout: given).configuration.session.configuration
+        #expect(session.timeoutIntervalForRequest == taken)
+        #expect(session.timeoutIntervalForResource == taken)
+    }
+
+    @Test func aCallMayTakeTheDefaultSecondsUnlessTheClientIsGivenItsOwn() throws {
+        let session = try XipSignClient(apiKey: Answers.key).configuration.session.configuration
+        #expect(session.timeoutIntervalForRequest == XipSignClient.timeoutSeconds)
+        #expect(session.timeoutIntervalForResource == XipSignClient.timeoutSeconds)
+    }
+
     @Test func eachClientKeepsItsKeyToItself() async throws {
         StandIn.begin(.json(404, Answers.refusal("not_found")))
         let first = try Specs.client()

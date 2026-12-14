@@ -43,7 +43,20 @@ public final class XipSignClient: Sendable {
             throw XipSignError.noAPIKey
         }
         let base = try XipSignClient.address(baseURL)
-        configuration = XipSignConfiguration(base: base, key: apiKey, timeout: timeout, standIn: standIn)
+        configuration = XipSignConfiguration(
+            base: base, key: apiKey, timeout: XipSignClient.callSeconds(timeout), standIn: standIn
+        )
+    }
+
+    /// The seconds a call may take, rounded up to whole seconds and held from 1 to
+    /// `longestTimeoutSeconds`, which a value that isn't finite takes. Linux's Foundation makes its
+    /// timer from an Int of the milliseconds, which stops the app where the seconds aren't finite or
+    /// are too many, and times a call out at once where they're under 1.
+    static func callSeconds(_ timeout: TimeInterval) -> TimeInterval {
+        guard timeout.isFinite else {
+            return longestTimeoutSeconds
+        }
+        return min(max(timeout.rounded(.up), 1), longestTimeoutSeconds)
     }
 
     /// Where a client calls, one slash at its end gone: https, or http on this machine, by its name
