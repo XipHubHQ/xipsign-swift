@@ -177,7 +177,7 @@ if ! jq -Rsj '
     + "                }\n"
     + "                return requestTask\n")
 ' "$sessions" > "$work/plain.swift"; then
-  echo "openapi-generator wrote its check of a request's Content-Type another way: see how a call fails where it isn't JSON." >&2
+  echo "openapi-generator wrote its check of a request's Content-Type another way: see how a call fails where nothing encodes its Content-Type." >&2
   exit 1
 fi
 cat "$work/plain.swift" > "$sessions"

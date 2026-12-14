@@ -1,9 +1,9 @@
 import Foundation
 
-/// What the SDK itself says: where a client can't be made, where a request isn't JSON, or where an
-/// answer can't be read. It holds a line of words and nothing else: no request, no answer and no
-/// cause, since any of them may hold the API key or an address that opens a document. A call that
-/// gets no answer fails with the system's `URLError` instead.
+/// What the SDK itself says: where a client can't be made, where a request can't be encoded, or
+/// where an answer can't be read. It holds a line of words and nothing else: no request, no answer
+/// and no cause, since any of them may hold the API key or an address that opens a document. A call
+/// that gets no answer fails with the system's `URLError` instead.
 public struct XipSignError: Error, Sendable, Equatable, CustomStringConvertible, LocalizedError {
     public let description: String
 
@@ -15,8 +15,11 @@ public struct XipSignError: Error, Sendable, Equatable, CustomStringConvertible,
     /// What making a `XipSignClient` throws where the base URL is neither https nor http on localhost.
     public static let notHTTPS = XipSignError(description: Messages.notHTTPS)
 
-    /// What a call of `XipSignAPI` fails with, sending nothing, where its request's Content-Type, from
-    /// customHeaders or addHeader, isn't JSON.
+    /// What a call of `XipSignAPI` other than a GET fails with, sending nothing, where its request's
+    /// Content-Type, from customHeaders or addHeader, is none the generated code encodes: JSON,
+    /// multipart/form-data, application/x-www-form-urlencoded, application/octet-stream or image/*.
+    /// With one of the four that aren't JSON, the call is sent, its body encoded as that type or left
+    /// out.
     public static let notJSON = XipSignError(description: Messages.notJSON)
 
     /// What a call fails with where an answer came and can't be read as the API's.

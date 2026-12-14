@@ -254,7 +254,7 @@ extension Specs {
         #expect(StandIn.seen.isEmpty)
     }
 
-    @Test func aCallWhoseContentTypeIsntJSONFailsAndSendsNothing() async throws {
+    @Test func aCallWhoseContentTypeNothingEncodesFailsAndSendsNothing() async throws {
         StandIn.begin(.json(200, "{}"))
         let configuration = XipSignConfiguration(
             base: "https://sign.example.com", key: Answers.key, timeout: 5, standIn: [StandIn.self]
