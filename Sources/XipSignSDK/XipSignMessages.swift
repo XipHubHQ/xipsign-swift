@@ -4,7 +4,7 @@ enum Messages {
     /// `XipSignError.noAPIKey`'s: the client was given no key a request can carry.
     static let apiKeyMissing = "XipSign needs your API key: XipSignClient(apiKey:). Make one at \(apiKeysURL)."
 
-    /// `XipSignError.notHTTPS`'s: baseURL named an address the key would go to in the clear.
+    /// `XipSignError.notHTTPS`'s: the key would go in the clear, to baseURL or to a proxy.
     static let notHTTPS = "baseURL needs an https address."
 
     /// `XipSignError.notJSON`'s: a request's Content-Type, the developer's own, is none the generated

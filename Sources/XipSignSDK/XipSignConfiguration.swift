@@ -25,9 +25,14 @@ final class XipSignConfiguration: XipSignSDKAPIConfiguration, @unchecked Sendabl
     /// shared session is never used.
     let session: URLSession
 
+    /// Whether the client calls an http address, which can only be one on this machine.
+    let overHTTP: Bool
+
     /// - Parameter standIn: the protocol classes a session sends through in place of the network,
     ///   which the specs give.
     init(base: String, key: String, timeout: TimeInterval, standIn: [AnyClass] = []) {
+        let overHTTP = URLComponents(string: base)?.scheme?.lowercased() == "http"
+        self.overHTTP = overHTTP
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
@@ -37,6 +42,12 @@ final class XipSignConfiguration: XipSignSDKAPIConfiguration, @unchecked Sendabl
         // The first is the longest wait between two pieces of data, the second the whole call.
         configuration.timeoutIntervalForRequest = timeout
         configuration.timeoutIntervalForResource = timeout
+        // A call to http, on this machine, goes through no proxy the system names, which would be sent
+        // the key in the clear. Apple's Foundation reads this; Linux's doesn't, and there the client
+        // refuses http while the environment names a proxy.
+        if overHTTP {
+            configuration.connectionProxyDictionary = [:]
+        }
         if !standIn.isEmpty {
             configuration.protocolClasses = standIn
         }

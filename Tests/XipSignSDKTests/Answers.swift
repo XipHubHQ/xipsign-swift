@@ -6,6 +6,8 @@ enum Answers {
     static let once = "made-once-1"
     /// An address an answer holds, which opens what it names with no key.
     static let address = "https://files.example.com/open?signature=example-address"
+    /// A proxy the environment names.
+    static let proxy = "http://proxy.example.com:3128"
 
     static func refusal(_ code: String) -> String {
         #"{"error":{"code":"\#(code)","message":"What the API says.","details":[],"request_id":"req_spec"}}"#

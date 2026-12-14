@@ -7,8 +7,15 @@ import Testing
 /// sees is one spec's.
 @Suite(.serialized)
 struct Specs {
-    static func client(key: String = Answers.key) throws -> XipSignClient {
-        try XipSignClient(apiKey: key, baseURL: nil, timeout: 5, standIn: [StandIn.self])
+    /// A client of the stand-in, in an environment that names no proxy unless the spec gives one.
+    static func client(
+        key: String = Answers.key,
+        baseURL: URL? = nil,
+        environment: @escaping @Sendable (String) -> String? = { _ in nil }
+    ) throws -> XipSignClient {
+        try XipSignClient(
+            apiKey: key, baseURL: baseURL, timeout: 5, standIn: [StandIn.self], environment: environment
+        )
     }
 
     /// What a call throws where it fails, or nil where it goes through.

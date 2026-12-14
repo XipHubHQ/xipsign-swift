@@ -13,39 +13,54 @@ import FoundationNetworking
 public final class XipSignClient: Sendable {
     let configuration: XipSignConfiguration
 
+    /// Reads a variable of the environment, as libcurl does at each request it sends.
+    private let environment: @Sendable (String) -> String?
+
     /// Makes a client from your API key.
     ///
     /// - Parameters:
     ///   - apiKey: your API key
     ///   - baseURL: where the API answers, https://api.xipsign.com unless you name another. Your key
-    ///     is sent to that address alone, over https, or over http on localhost.
+    ///     is sent to that address alone, over https, or over http on localhost while no proxy is set
+    ///     for http.
     ///   - timeout: the seconds a call may take
     /// - Throws: `XipSignError.noAPIKey` where the key is empty or holds a character a header can't
-    ///   carry, and `XipSignError.notHTTPS` where the base URL is neither https nor http on localhost.
+    ///   carry, and `XipSignError.notHTTPS` where the base URL is neither https nor http on localhost,
+    ///   or is http while `http_proxy`, `all_proxy` or `ALL_PROXY` is set.
     public convenience init(
         apiKey: String,
         baseURL: URL? = nil,
         timeout: TimeInterval = XipSignClient.timeoutSeconds
     ) throws(XipSignError) {
-        try self.init(apiKey: apiKey, baseURL: baseURL, timeout: timeout, standIn: [])
+        try self.init(
+            apiKey: apiKey,
+            baseURL: baseURL,
+            timeout: timeout,
+            standIn: [],
+            environment: { name in getenv(name).map { String(cString: $0) } }
+        )
     }
 
-    /// - Parameter standIn: the protocol classes the client's session sends through in place of the
-    ///   network, which the specs give.
+    /// - Parameters:
+    ///   - standIn: the protocol classes the client's session sends through in place of the
+    ///     network, which the specs give.
+    ///   - environment: reads a variable of the environment, which the specs give.
     init(
         apiKey: String,
         baseURL: URL?,
         timeout: TimeInterval,
-        standIn: [AnyClass]
+        standIn: [AnyClass],
+        environment: @escaping @Sendable (String) -> String?
     ) throws(XipSignError) {
         // A header carries a key that is printable ASCII with no space, whole.
         guard !apiKey.isEmpty, apiKey.unicodeScalars.allSatisfy({ (0x21...0x7E).contains($0.value) }) else {
             throw XipSignError.noAPIKey
         }
-        let base = try XipSignClient.address(baseURL)
+        let base = try XipSignClient.address(baseURL, environment: environment)
         configuration = XipSignConfiguration(
             base: base, key: apiKey, timeout: XipSignClient.callSeconds(timeout), standIn: standIn
         )
+        self.environment = environment
     }
 
     /// The seconds a call may take, rounded up to whole seconds and held from 1 to
@@ -60,8 +75,9 @@ public final class XipSignClient: Sendable {
     }
 
     /// Where a client calls, one slash at its end gone: https, or http on this machine, by its name
-    /// or a loopback address written out, so that no name is looked up.
-    static func address(_ baseURL: URL?) throws(XipSignError) -> String {
+    /// or a loopback address written out, so that no name is looked up, while no proxy is set for
+    /// http.
+    static func address(_ baseURL: URL?, environment: (String) -> String?) throws(XipSignError) -> String {
         guard let baseURL else {
             return ApiVersion.origin
         }
@@ -73,10 +89,21 @@ public final class XipSignClient: Sendable {
             throw XipSignError.notHTTPS
         }
         let scheme = parts.scheme?.lowercased()
-        if scheme == "https" || (scheme == "http" && isLoopback(host)) {
+        if scheme == "https" || (scheme == "http" && isLoopback(host) && !proxied(environment)) {
             return given
         }
         throw XipSignError.notHTTPS
+    }
+
+    /// The variables libcurl, which Linux's Foundation sends each request through with no proxy of
+    /// its own, takes a proxy for an http address from, at each request: a proxy there would be sent
+    /// the key in the clear. libcurl reads `no_proxy` too, which the SDK doesn't, so that it refuses
+    /// wherever a proxy may be used.
+    private static let proxyVariables = ["http_proxy", "all_proxy", "ALL_PROXY"]
+
+    /// Whether a proxy is set for http, as libcurl reads one: a variable set and not empty.
+    private static func proxied(_ environment: (String) -> String?) -> Bool {
+        proxyVariables.contains { environment($0)?.isEmpty == false }
     }
 
     private static func isLoopback(_ host: String) -> Bool {
@@ -88,9 +115,15 @@ public final class XipSignClient: Sendable {
     }
 
     /// Every call goes through here, so that nothing a failure holds is more than its caller may see.
+    /// A call to an http address fails with `XipSignError.notHTTPS`, unsent, where a proxy has been
+    /// set for http since the client was made.
     func call<Answer>(
         _ operation: () async throws(ErrorResponse) -> Answer
     ) async throws(ErrorResponse) -> Answer {
+        if configuration.overHTTP && XipSignClient.proxied(environment) {
+            // -1 is the status the generated code gives a call that got no answer.
+            throw ErrorResponse.error(-1, nil, nil, XipSignError.notHTTPS)
+        }
         do throws(ErrorResponse) {
             return try await operation()
         } catch {

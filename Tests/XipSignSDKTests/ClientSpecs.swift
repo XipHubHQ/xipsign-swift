@@ -48,7 +48,85 @@ extension Specs {
     )
     func theBaseURLIsTaken(given: String, kept: String) throws {
         let url = try #require(URL(string: given))
-        #expect(try XipSignClient.address(url) == kept)
+        #expect(try XipSignClient.address(url, environment: { _ in nil }) == kept)
+    }
+
+    @Test(
+        "A client isn't made for http on this machine while a proxy is set for http",
+        arguments: ["http_proxy", "all_proxy", "ALL_PROXY"]
+    )
+    func aProxyForHTTPKeepsAClientOffHTTP(variable: String) throws {
+        let local = try #require(URL(string: "http://localhost:8080"))
+        do {
+            _ = try Specs.client(baseURL: local, environment: { $0 == variable ? Answers.proxy : nil })
+            Issue.record("A client was made for http with \(variable) set.")
+        } catch {
+            #expect(error as? XipSignError == .notHTTPS)
+        }
+    }
+
+    @Test(
+        "A call to http on this machine fails, unsent, where a proxy has been set for http since",
+        arguments: ["http_proxy", "all_proxy", "ALL_PROXY"]
+    )
+    func aProxySetSinceKeepsACallOffHTTP(variable: String) async throws {
+        StandIn.begin(.json(404, Answers.refusal("not_found")))
+        let environment = ChangingEnvironment()
+        let client = try Specs.client(
+            baseURL: URL(string: "http://localhost:8080"), environment: { environment.read($0) }
+        )
+        environment.set(variable, Answers.proxy)
+        let failure = await Specs.failure { try await client.getEnvelope(id: Answers.id) }
+        guard case let .error(_, data, response, cause)? = failure else {
+            Issue.record("The call went through.")
+            return
+        }
+        #expect(cause as? XipSignError == .notHTTPS)
+        #expect(data == nil && response == nil)
+        #expect(StandIn.seen.isEmpty)
+    }
+
+    @Test(
+        "A client calls https while a proxy is set for http",
+        arguments: ["http_proxy", "all_proxy", "ALL_PROXY"]
+    )
+    func aProxyForHTTPLeavesHTTPSAsItIs(variable: String) async throws {
+        StandIn.begin(.json(404, Answers.refusal("not_found")))
+        let client = try Specs.client(environment: { $0 == variable ? Answers.proxy : nil })
+        let failure = await Specs.failure { try await client.getEnvelope(id: Answers.id) }
+        #expect(failure?.refusal?.code == "not_found")
+        #expect(StandIn.seen.count == 1)
+    }
+
+    // libcurl takes no proxy for http from a variable that is empty, from HTTP_PROXY, or from a
+    // variable for https.
+    @Test(
+        "A client calls http on this machine while no proxy is set for http",
+        arguments: [
+            [:],
+            ["http_proxy": ""],
+            ["all_proxy": "", "ALL_PROXY": ""],
+            ["HTTP_PROXY": Answers.proxy, "https_proxy": Answers.proxy, "HTTPS_PROXY": Answers.proxy, "no_proxy": "*"],
+        ] as [[String: String]]
+    )
+    func noProxyForHTTPLetsAClientCallThisMachine(environment: [String: String]) async throws {
+        StandIn.begin(.json(404, Answers.refusal("not_found")))
+        let client = try Specs.client(baseURL: URL(string: "http://localhost:8080"), environment: { environment[$0] })
+        let failure = await Specs.failure { try await client.getEnvelope(id: Answers.id) }
+        #expect(failure?.refusal?.code == "not_found")
+        #expect(StandIn.seen.map(\.url.absoluteString) == ["http://localhost:8080/envelopes/" + Answers.id])
+        #expect(StandIn.seen.first?.header("Authorization") == "Bearer " + Answers.key)
+    }
+
+    // Apple's Foundation takes an empty dictionary as no proxy, in place of the system's settings;
+    // Linux's keeps it and reads it nowhere.
+    @Test func aClientOnHTTPGoesThroughNoProxyOfTheSystemsAndOneOnHTTPSAsTheSystemHasIt() throws {
+        let local = try Specs.client(baseURL: URL(string: "http://localhost:8080"))
+        let remote = try Specs.client()
+        let given = local.configuration.session.configuration.connectionProxyDictionary
+        let kept = remote.configuration.session.configuration.connectionProxyDictionary
+        #expect(given?.isEmpty == true)
+        #expect(kept?.count == URLSessionConfiguration.ephemeral.connectionProxyDictionary?.count)
     }
 
     @Test(
@@ -273,5 +351,19 @@ extension Specs {
         #expect(status == 415)
         #expect(data == nil && response == nil)
         #expect(StandIn.seen.isEmpty)
+    }
+}
+
+/// An environment a spec changes once a client is made.
+private final class ChangingEnvironment: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: String] = [:]
+
+    func set(_ name: String, _ value: String) {
+        lock.withLock { values[name] = value }
+    }
+
+    func read(_ name: String) -> String? {
+        lock.withLock { values[name] }
     }
 }
