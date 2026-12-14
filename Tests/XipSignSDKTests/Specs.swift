@@ -11,10 +11,11 @@ struct Specs {
     static func client(
         key: String = Answers.key,
         baseURL: URL? = nil,
+        timeout: TimeInterval = 5,
         environment: @escaping @Sendable (String) -> String? = { _ in nil }
     ) throws -> XipSignClient {
         try XipSignClient(
-            apiKey: key, baseURL: baseURL, timeout: 5, standIn: [StandIn.self], environment: environment
+            apiKey: key, baseURL: baseURL, timeout: timeout, standIn: [StandIn.self], environment: environment
         )
     }
 

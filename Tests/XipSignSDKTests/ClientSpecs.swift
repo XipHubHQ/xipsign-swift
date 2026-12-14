@@ -240,6 +240,42 @@ extension Specs {
         #expect(StandIn.seen.count == 1)
     }
 
+    @Test func aCallIsCutOffAtItsSecondsWhileItsAnswerKeepsComing() async throws {
+        StandIn.begin(.keepsSending(for: 10, "{}"))
+        let client = try Specs.client(timeout: 1)
+        let started = DispatchTime.now()
+        let failure = await Specs.failure { try await client.getEnvelope(id: Answers.id) }
+        let seconds = Double(DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000_000
+        guard case let .error(_, data, response, cause)? = failure else {
+            Issue.record("The call went through.")
+            return
+        }
+        let timedOut = try #require(cause as? URLError)
+        #expect(timedOut.code == .timedOut)
+        #expect(timedOut.failingURL?.absoluteString == ApiVersion.origin + "/envelopes/" + Answers.id)
+        #expect(data == nil && response == nil)
+        #expect(seconds >= 0.9 && seconds < 5, "\(seconds)")
+    }
+
+    @Test func aCallYouCancelFailsAsCancelledAndNotAsTimedOut() async throws {
+        StandIn.begin(.keepsSending(for: 10, "{}"))
+        let client = try Specs.client(timeout: 5)
+        let call = Task { await Specs.failure { try await client.getEnvelope(id: Answers.id) } }
+        var waits = 0
+        while StandIn.seen.isEmpty && waits < 500 {
+            try await Task.sleep(nanoseconds: 10_000_000)
+            waits += 1
+        }
+        call.cancel()
+        let failure = await call.value
+        guard case let .error(_, _, _, cause)? = failure else {
+            Issue.record("The call went through.")
+            return
+        }
+        #expect(!StandIn.seen.isEmpty)
+        #expect((cause as? URLError)?.code == .cancelled)
+    }
+
     @Test func aRefusalIsTheAPIsOwnAnswer() async throws {
         StandIn.begin(.json(401, Answers.refusal("invalid_api_key")))
         let client = try Specs.client()

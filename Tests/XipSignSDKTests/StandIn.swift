@@ -10,9 +10,19 @@ struct StandInAnswer: Sendable {
     var body: Data
     /// Where set, the stand-in answers with this failure in place of a response.
     var failure: URLError.Code?
+    /// The seconds the stand-in sends a space every tenth of a second before the body, as a server
+    /// that keeps sending; none where it sends the body at once.
+    var sendingSeconds: TimeInterval = 0
 
     static func json(_ status: Int, _ body: String) -> StandInAnswer {
         of(status, Data(body.utf8), ["Content-Type": "application/json"])
+    }
+
+    /// An answer whose body comes after a space every tenth of a second for `seconds`.
+    static func keepsSending(for seconds: TimeInterval, _ body: String) -> StandInAnswer {
+        var answer = json(200, body)
+        answer.sendingSeconds = seconds
+        return answer
     }
 
     static func of(_ status: Int, _ body: Data, _ headers: [String: String] = [:]) -> StandInAnswer {
@@ -79,6 +89,11 @@ final class StandIn: URLProtocol, @unchecked Sendable {
     /// Each request seen since the spec began, in the order they came.
     static var seen: [StandInRequest] { book.seen }
 
+    /// Whether the session has stopped this load, after which nothing more goes to its client: on
+    /// Linux, a client called once its task has ended stops the app.
+    private var stopped = false
+    private let sending = NSLock()
+
     override class func canInit(with request: URLRequest) -> Bool { true }
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -105,12 +120,41 @@ final class StandIn: URLProtocol, @unchecked Sendable {
             return
         }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        if answer.sendingSeconds > 0 {
+            send(answer.body, until: .now() + answer.sendingSeconds)
+            return
+        }
         client?.urlProtocol(self, didLoad: answer.body)
         client?.urlProtocolDidFinishLoading(self)
     }
 
-    /// Nothing to stop: `startLoading` gives each answer whole.
-    override func stopLoading() {}
+    /// Sends a space every tenth of a second until `end`, then the body, and stops where the session
+    /// stops the load. A URLProtocol's client may be called from any thread: it is Sendable.
+    private func send(_ body: Data, until end: DispatchTime) {
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { [self] in
+            let more = sending.withLock { () -> Bool in
+                if stopped {
+                    return false
+                }
+                if DispatchTime.now() < end {
+                    client?.urlProtocol(self, didLoad: Data(" ".utf8))
+                    return true
+                }
+                client?.urlProtocol(self, didLoad: body)
+                client?.urlProtocolDidFinishLoading(self)
+                stopped = true
+                return false
+            }
+            if more {
+                send(body, until: end)
+            }
+        }
+    }
+
+    /// Ends any sending, so that nothing reaches the client after this.
+    override func stopLoading() {
+        sending.withLock { stopped = true }
+    }
 
     /// A session hands a protocol a request's body as a stream.
     private func sentBody() -> Data {
