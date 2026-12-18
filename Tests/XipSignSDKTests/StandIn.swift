@@ -128,26 +128,38 @@ final class StandIn: URLProtocol, @unchecked Sendable {
         client?.urlProtocolDidFinishLoading(self)
     }
 
+    /// The stand-in as the queue that sends for it holds it: on Linux, URLProtocol isn't Sendable,
+    /// whatever a subclass declares.
+    private struct Loading: @unchecked Sendable {
+        let standIn: StandIn
+    }
+
     /// Sends a space every tenth of a second until `end`, then the body, and stops where the session
     /// stops the load. A URLProtocol's client may be called from any thread: it is Sendable.
     private func send(_ body: Data, until end: DispatchTime) {
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { [self] in
-            let more = sending.withLock { () -> Bool in
-                if stopped {
-                    return false
-                }
-                if DispatchTime.now() < end {
-                    client?.urlProtocol(self, didLoad: Data(" ".utf8))
-                    return true
-                }
-                client?.urlProtocol(self, didLoad: body)
-                client?.urlProtocolDidFinishLoading(self)
-                stopped = true
+        let loading = Loading(standIn: self)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) {
+            loading.standIn.sendNext(body, until: end)
+        }
+    }
+
+    /// Sends what is due now, and asks to be called again where there is more to send.
+    private func sendNext(_ body: Data, until end: DispatchTime) {
+        let more = sending.withLock { () -> Bool in
+            if stopped {
                 return false
             }
-            if more {
-                send(body, until: end)
+            if DispatchTime.now() < end {
+                client?.urlProtocol(self, didLoad: Data(" ".utf8))
+                return true
             }
+            client?.urlProtocol(self, didLoad: body)
+            client?.urlProtocolDidFinishLoading(self)
+            stopped = true
+            return false
+        }
+        if more {
+            send(body, until: end)
         }
     }
 
