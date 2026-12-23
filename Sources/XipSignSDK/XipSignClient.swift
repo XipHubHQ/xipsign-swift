@@ -3,10 +3,11 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Calls XipSign's API with your API key, made in the developer console. Each request to the API
-/// carries the key as a bearer token and names `ApiVersion.api` in its Xip-Version header. A call that
-/// makes something takes the Idempotency-Key you make; the client makes up none. No redirect is
-/// followed, and no call is made again for you.
+/// Calls XipSign's API with one credential: your API key, made in the developer console, or the access
+/// token of an app a person connected to their organization, which the calls for connected apps take.
+/// Each request to the API carries it as a bearer token and names `ApiVersion.api` in its Xip-Version
+/// header. A call that makes something takes the Idempotency-Key you make; the client makes up none.
+/// No redirect is followed, and no call is made again for you.
 ///
 /// A call that fails throws an `ErrorResponse`. Where the API refused it, `refusal` is what the API
 /// said, whose code is the one to branch on.
@@ -16,13 +17,14 @@ public final class XipSignClient: Sendable {
     /// Reads a variable of the environment, as libcurl does at each request it sends.
     private let environment: @Sendable (String) -> String?
 
-    /// Makes a client from your API key.
+    /// Makes a client from your API key, or from a connected app's access token.
     ///
     /// - Parameters:
-    ///   - apiKey: your API key
-    ///   - baseURL: where the API answers, https://api.xipsign.com unless you name another. Your key
-    ///     is sent to that address alone, over https, or over http on localhost while no proxy is set
-    ///     for http.
+    ///   - apiKey: your API key, made in the developer console, or the access token of an app a person
+    ///     connected to their organization, which the calls for connected apps take
+    ///   - baseURL: where the API answers, https://api.xipsign.com unless you name another. Your key or
+    ///     token is sent to that address alone, over https, or over http on localhost while no proxy is
+    ///     set for http.
     ///   - timeout: the seconds a call may take
     /// - Throws: `XipSignError.noAPIKey` where the key is empty or holds a character a header can't
     ///   carry, and `XipSignError.notHTTPS` where the base URL is neither https nor http on localhost,

@@ -1,7 +1,8 @@
 // Each of the SDK's calls sends the request the API's document asks for: its method and path on the
-// document's server, the key, the version, every query parameter by the document's names, and every
-// body as the document's example of it. The stand-in answers each with the document's own example,
-// which the SDK reads, keeping every member.
+// document's server, the key or a connected app's token, the version, every query parameter by the
+// document's names, and every body as the document's example of it. The stand-in answers each with the
+// document's own example, which the SDK reads, keeping every member. And each value the API takes in a
+// request is sent by the document's names.
 
 import Foundation
 import Testing
@@ -25,7 +26,7 @@ extension Specs {
     @Test func eachCallSendsItsRequestAsTheDocumentAsksAndReadsItsExample() async throws {
         for operation in Document.offered {
             StandIn.begin(.of(operation.status, operation.answer, operation.headers))
-            let client = try Specs.client()
+            let client = try Specs.client(key: operation.credential)
             let read = try await Specs.call(operation.id, client, operation.request)
             try #require(StandIn.seen.count == 1, "\(operation.id)")
             #expect(operation.misfits(of: StandIn.seen[0]) == [], "\(operation.id)")
@@ -82,6 +83,21 @@ extension Specs {
         case "createDraft":
             let request: CreateDraft = try body(sent)
             return try await client.createDraft(idempotencyKey: once, createDraft: request)
+        case "getConnection":
+            return try await client.getConnection()
+        case "listSigningRequests":
+            return try await client.listSigningRequests(startingAfter: "next", endingBefore: "last", limit: 20)
+        case "getSigningRequest":
+            return try await client.getSigningRequest(id: id)
+        case "signSigningRequest":
+            let request: SignSigningRequest = try body(sent)
+            return try await client.signSigningRequest(id: id, idempotencyKey: once, signSigningRequest: request)
+        case "createWebhook":
+            let request: CreateWebhook = try body(sent)
+            return try await client.createWebhook(idempotencyKey: once, createWebhook: request)
+        case "deleteWebhook":
+            try await client.deleteWebhook(id: id)
+            return nil
         default:
             Issue.record("No call is written for \(operation).")
             return nil
@@ -105,12 +121,110 @@ extension Specs {
         #expect(form.firstMatch(in: expiry, range: whole)?.range == whole, "\(expiry)")
     }
 
-    // The document gives every time one pattern, which the SDK reads a time by, and no member is a
-    // bare day, which the SDK would read as no time.
+    // The document gives every time one pattern, which the SDK reads a time by. It holds a bare day too,
+    // a filled date field's, which the SDK reads as the text it is written as and never as a time.
     @Test func everyTimeOfTheDocumentIsOfTheFormTheSDKReads() {
         let patterns = Document.timePatterns
         let read: Set<String> = [DateTimeForm.pattern.replacingOccurrences(of: "[0-9]", with: #"\d"#)]
-        #expect(patterns.keys.sorted() == ["date-time"])
+        #expect(patterns.keys.sorted() == ["date", "date-time"])
         #expect(patterns["date-time"] == read)
+    }
+
+    @Test func anApproverAHostAndTheNewFieldsAreSentByTheDocumentsNames() async throws {
+        let envelope = CreateEnvelope(
+            title: "t",
+            documents: [CreateEnvelopeDocumentsInner(name: "n.pdf", contentType: .applicationSlashPdf, contentBase64: "")],
+            recipients: [
+                CreateEnvelopeRecipientsInner(name: "a", email: "a@example.com", role: .approver),
+                CreateEnvelopeRecipientsInner(name: "s", email: "s@example.com", hostEmail: "h@example.com"),
+            ],
+            fields: [
+                CreateEnvelopeFieldsInner(kind: .checkbox, recipient: 2, document: 1, page: 1, x: 1, y: 2, width: 3, height: 4),
+                CreateEnvelopeFieldsInner(
+                    kind: .attachment, recipient: 2, document: 1, page: 1, x: 1, y: 2, width: 3, height: 4,
+                    shownWhen: CreateEnvelopeFieldsInnerShownWhen(field: 1, checked: true), label: "Your photo ID"
+                ),
+            ],
+            expiresAt: Date(timeIntervalSince1970: 1_796_838_131)
+        )
+        let expected = #"""
+            {"title":"t","routing":"in_order",
+             "documents":[{"name":"n.pdf","content_type":"application/pdf","content_base64":""}],
+             "recipients":[{"name":"a","email":"a@example.com","role":"approver"},
+                           {"name":"s","email":"s@example.com","role":"signer","host_email":"h@example.com"}],
+             "fields":[{"kind":"checkbox","recipient":2,"document":1,"page":1,"x":1,"y":2,"width":3,"height":4},
+                       {"kind":"attachment","recipient":2,"document":1,"page":1,"x":1,"y":2,"width":3,"height":4,
+                        "shown_when":{"field":1,"checked":true},"label":"Your photo ID"}]}
+            """#
+        let sent = try await Self.sentBody {
+            try await $0.createEnvelope(idempotencyKey: Answers.once, createEnvelope: envelope)
+        }
+        #expect(try Self.withoutExpiry(sent) == Document.canonical(Data(expected.utf8)))
+    }
+
+    @Test func aHostOfARecipientOfATemplateIsSent() async throws {
+        let envelope = CreateEnvelopeFromTemplate(
+            title: "t",
+            recipients: [
+                CreateEnvelopeFromTemplateRecipientsInner(name: "s", email: "s@example.com", hostEmail: "h@example.com"),
+            ],
+            expiresAt: Date(timeIntervalSince1970: 1_796_838_131)
+        )
+        let expected = #"""
+            {"title":"t","recipients":[{"name":"s","email":"s@example.com","host_email":"h@example.com"}]}
+            """#
+        let sent = try await Self.sentBody {
+            try await $0.createEnvelopeFromTemplate(
+                id: Answers.id, idempotencyKey: Answers.once, createEnvelopeFromTemplate: envelope
+            )
+        }
+        #expect(try Self.withoutExpiry(sent) == Document.canonical(Data(expected.utf8)))
+    }
+
+    @Test func aSigningsEntriesAreSentByTheDocumentsNames() async throws {
+        let signing = SignSigningRequest(
+            fields: [
+                SignSigningRequestFieldsInner(field: "f1", text: "Jordan Reyes"),
+                SignSigningRequestFieldsInner(field: "f2", checked: false),
+            ],
+            timeZone: "America/New_York",
+            reference: "task-81"
+        )
+        let expected = #"""
+            {"fields":[{"field":"f1","text":"Jordan Reyes"},{"field":"f2","checked":false}],
+             "time_zone":"America/New_York","reference":"task-81"}
+            """#
+        let sent = try await Self.sentBody {
+            try await $0.signSigningRequest(id: Answers.id, idempotencyKey: Answers.once, signSigningRequest: signing)
+        }
+        #expect(Document.canonical(sent) == Document.canonical(Data(expected.utf8)))
+    }
+
+    @Test func aWebhookCanAskForEveryEventOfTheDocument() async throws {
+        #expect(CreateWebhook.Events.allCases.map(\.rawValue).sorted() == Document.webhookTypes)
+        let webhook = CreateWebhook(url: "https://hooks.example.com/xipsign", events: [.recipientPeriodApproved, .recipientPeriodHandedOff])
+        let expected = #"""
+            {"url":"https://hooks.example.com/xipsign","events":["recipient.approved","recipient.handed_off"]}
+            """#
+        let sent = try await Self.sentBody {
+            try await $0.createWebhook(idempotencyKey: Answers.once, createWebhook: webhook)
+        }
+        #expect(Document.canonical(sent) == Document.canonical(Data(expected.utf8)))
+    }
+
+    /// The body a call sends, the stand-in answering it with a refusal.
+    private static func sentBody<Answer>(of call: (XipSignClient) async throws -> Answer) async throws -> Data {
+        StandIn.begin(.json(404, Answers.refusal("not_found")))
+        let client = try Specs.client()
+        _ = await Specs.failure { try await call(client) }
+        return try #require(StandIn.seen.first).body
+    }
+
+    /// A body without its expiry, whose form `aDateIsWrittenAsTheDocumentTakesIt` checks.
+    private static func withoutExpiry(_ body: Data) throws -> String {
+        var object = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let expiry = object.removeValue(forKey: "expires_at")
+        #expect(expiry is String)
+        return Document.canonical(try JSONSerialization.data(withJSONObject: object))
     }
 }

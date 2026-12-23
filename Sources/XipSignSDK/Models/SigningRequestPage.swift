@@ -1,0 +1,32 @@
+import Foundation
+
+public struct SigningRequestPage: Sendable, Codable, ParameterConvertible, Hashable {
+
+    public private(set) var data: [SigningRequestPageDataInner]
+    public private(set) var hasMore: Bool
+    public private(set) var nextCursor: String?
+    public private(set) var previousCursor: String?
+
+    public init(data: [SigningRequestPageDataInner], hasMore: Bool, nextCursor: String?, previousCursor: String?) {
+        self.data = data
+        self.hasMore = hasMore
+        self.nextCursor = nextCursor
+        self.previousCursor = previousCursor
+    }
+
+    public enum CodingKeys: String, CodingKey, CaseIterable {
+        case data
+        case hasMore = "has_more"
+        case nextCursor = "next_cursor"
+        case previousCursor = "previous_cursor"
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(data, forKey: .data)
+        try container.encode(hasMore, forKey: .hasMore)
+        try container.encode(nextCursor, forKey: .nextCursor)
+        try container.encode(previousCursor, forKey: .previousCursor)
+    }
+}
+

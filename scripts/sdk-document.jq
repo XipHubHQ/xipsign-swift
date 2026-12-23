@@ -23,15 +23,17 @@ def reachable($document):
 # The schema a reference names.
 def named($document): . as $ref | $document | getpath($ref | ltrimstr("#/") | split("/"));
 
-# The SDK takes an org's API key alone, which XipSignClient sends on every request, and every
-# operation takes it: the document's security is set aside, so that no call takes a credential of
-# its own.
+# The SDK takes one credential, an org's API key or the access token of an app a person connected,
+# which XipSignClient sends on every request as a bearer token. Every operation takes one of the two,
+# the key where it names neither. The document's security is set aside, so that no call takes a
+# credential of its own.
 [{"bearerAuth": []}] as $key
-| if (.components.securitySchemes | keys) != ["bearerAuth"]
-    or (.components.securitySchemes.bearerAuth | {type, scheme}) != {"type": "http", "scheme": "bearer"}
+| [{"appToken": []}] as $token
+| if (.components.securitySchemes | keys) != ["appToken", "bearerAuth"]
+    or [.components.securitySchemes[] | {type, scheme} | select(. != {"type": "http", "scheme": "bearer"})] != []
     or .security != $key
-    or [.paths[][] | objects | select(has("security") and .security != $key)] != []
-  then error("openapi.json's security isn't an API key, as a bearer token, on every operation: see what the SDK should offer before generating it")
+    or [.paths[][] | objects | select(has("security") and .security != $key and .security != $token)] != []
+  then error("openapi.json's security isn't an API key or a connected app's access token, each as a bearer token, on every operation: see what the SDK should offer before generating it")
   else . end
 | del(.components.securitySchemes, .security)
 | operations(del(.security))
@@ -54,23 +56,50 @@ def named($document): . as $ref | $document | getpath($ref | ltrimstr("#/") | sp
 | operations(.tags = ["XipSign"])
 
 # The webhooks are XipSign's requests to your server, which the generator would make into methods
-# that post an event to the API. The body every one of them carries, WebhookEvent, stays typed, as
-# what verifyWebhook answers. Its data is the envelope as Envelope has it, member for member, so the
-# event names Envelope there: an event's envelope and a call's are one type.
+# that post an event to the API. The body they carry stays typed, as WebhookEvent, what
+# verifyWebhook answers. Its data is the envelope as Envelope has it, member for member, so the event
+# names Envelope there: an event's envelope and a call's are one type. An event of one recipient's
+# turn has a schema of its own, which is WebhookEvent's but for its type and for recipient_id, the
+# recipient it is about, beside the envelope's members in its data. WebhookEvent reads those events
+# too, its type a string, so Envelope takes recipient_id, a member no answer of a call holds.
 | "#/components/schemas/WebhookEvent" as $event
-| if ([.webhooks[][] | .requestBody.content["application/json"].schema."$ref"] | unique) != [$event] then
-    error("openapi.json's webhooks don't each carry WebhookEvent alone: see which bodies the SDK should type before generating it")
+| .components.schemas.WebhookEvent as $envelopeEvent
+| .components.schemas.Envelope as $envelope
+| ([.webhooks[][] | .requestBody.content["application/json"].schema."$ref"] | unique) as $carried
+| if ($carried | index($event)) == null then
+    error("none of openapi.json's webhooks carries WebhookEvent: see which bodies the SDK should type before generating it")
   else . end
-| del(.webhooks)
-| if .components.schemas.WebhookEvent.properties.data != .components.schemas.Envelope then
+| if $envelopeEvent.properties.data != $envelope then
     error("WebhookEvent's data isn't the Envelope schema, member for member: see how the SDK should type an event before generating it")
   else . end
+| . as $document
+| [$carried[] | select(. != $event) | named($document)] as $turns
+| if [$turns[] | select(
+      (.properties | del(.type, .data)) != ($envelopeEvent.properties | del(.type, .data))
+      or (.required | sort) != ($envelopeEvent.required | sort)
+      or (.properties.data.properties.recipient_id.type != "string")
+      or ((.properties.data.required // []) | index("recipient_id")) == null
+      or (.properties.data | del(.properties.recipient_id) | .required -= ["recipient_id"]) != $envelope)] != []
+    or ([$turns[].properties.data.properties.recipient_id] | unique | length) > 1
+  then error("a webhook's body in openapi.json is neither WebhookEvent nor an event of a recipient's turn: see how the SDK should type it before generating it")
+  else . end
+| del(.webhooks)
 | .components.schemas.WebhookEvent.properties.data = {"$ref": "#/components/schemas/Envelope"}
+| if ($turns | length) > 0 then
+    .components.schemas.Envelope.properties.recipient_id = $turns[0].properties.data.properties.recipient_id
+      + {description: "The recipient a recipient.signed, recipient.approved or recipient.handed_off event is about: nil in every other event and in an answer of a call."}
+  else . end
 
-# Every answer is JSON, and none is a redirect: the generated calls read nothing else as an answer.
+# Every answer is JSON, none is a redirect, and a call with no body to read answers 204, which
+# XipSignPlainRequestBuilder takes alone as its success: the generated calls read nothing else as an
+# answer.
 | if [.paths[][] | objects | .responses[] | select(has("content")) | .content | keys[] | select(. != "application/json")] != []
     or [.paths[][] | objects | .responses | keys[] | select(startswith("3"))] != []
   then error("openapi.json answers a media type other than JSON, or a redirect: see how the SDK should read it before generating it")
+  else . end
+| if [.paths[][] | objects | .responses | to_entries[]
+      | select((.key | startswith("2")) and (.value | has("content")) == (.key == "204"))] != []
+  then error("openapi.json answers a call with no body by a status other than 204, or a 204 with a body: see what XipSignPlainRequestBuilder should take as a success before generating it")
   else . end
 
 # A date-time a call takes in its query would be written by Swift's Date in a form of its own: none
@@ -107,11 +136,12 @@ def named($document): . as $ref | $document | getpath($ref | ltrimstr("#/") | sp
   then error("a request member of openapi.json may be null: see how the SDK should send null before generating it")
   else . end
 
-# A field an envelope is sent with is one of six kinds, each of the same members but for the value
-# a text field and a checkbox take, a text and a tick. The generator would write the choice as an
-# enum of six types tried in turn on reading, which four kinds of one shape all match: the six become
-# one shape, its kind one of the six and its value any JSON value, which the API checks against the
-# kind.
+# A field an envelope is sent with is one of the kinds its schema lists, each of the same members it
+# requires, and of some it doesn't: the value a text field and a checkbox take, a text and a tick,
+# the checkbox that says whether a field shows, and the label an attachment asks for its file by. The
+# generator would write the choice as an enum of types tried in turn on reading, which kinds of one
+# shape all match: they become one shape, its kind one of theirs, its value any JSON value and each
+# other member optional, which the API checks against the kind.
 | ["document", "height", "kind", "page", "recipient", "width", "x", "y"] as $members
 | .components.schemas.CreateEnvelope.properties.fields.items as $items
 | [$items.oneOf[]?] as $kinds
@@ -119,16 +149,70 @@ def named($document): . as $ref | $document | getpath($ref | ltrimstr("#/") | sp
     or [$kinds[] | select(.type != "object" or .additionalProperties != false or (.required | sort) != $members
         or .properties.kind != {"type": "string", "const": .properties.kind.const} or (.properties.kind.const | type) != "string")] != []
     or ([$kinds[].properties.kind.const] | unique | length) != ($kinds | length)
-    or ([$kinds[] | .properties | del(.kind, .value)] | unique | length) != 1
-    or ([$kinds[] | .properties | keys - $members] | add | unique) != ["value"]
-  then error("openapi.json's fields aren't kinds of one shape and a value: see how the SDK should write them before generating it")
+    or ([$kinds[].properties | del(.kind, .value) | to_entries[]] | group_by(.key) | any(([.[].value] | unique | length) != 1))
+    or ([$kinds[] | .properties | keys - $members] | add | unique) != ["label", "shown_when", "value"]
+  then error("openapi.json's fields aren't kinds of one shape, a value, shown_when and a label: see how the SDK should write them before generating it")
   else . end
 | .components.schemas.CreateEnvelope.properties.fields.items = {
     type: "object",
-    properties: (($kinds[0].properties | .kind = {type: "string", enum: [$kinds[].properties.kind.const]}) + {value: {}}),
+    properties: (([$kinds[].properties] | add) | .kind = {type: "string", enum: [$kinds[].properties.kind.const]} | .value = {}),
     required: $kinds[0].required,
     additionalProperties: false
   }
+
+# An entry a connected app signs with is a text for a field or a tick for a checkbox, each naming the
+# field it fills: the two become one shape, a field and, as its kind takes, text or checked, which the
+# API checks against the field.
+| .components.schemas.SignSigningRequest.properties.fields.items as $entries
+| [$entries.anyOf[]?] as $choices
+| if ($entries | keys) != ["anyOf"]
+    or [$choices[] | select(.type != "object" or .additionalProperties != false or (.required | sort) != (.properties | keys))] != []
+    or ([$choices[] | .properties | keys] | sort) != [["checked", "field"], ["field", "text"]]
+    or ([$choices[].properties.field] | unique | length) != 1
+  then error("openapi.json's entries of a signing aren't a field with a text or a tick: see how the SDK should write them before generating it")
+  else . end
+| .components.schemas.SignSigningRequest.properties.fields.items = {
+    type: "object",
+    properties: ([$choices[].properties] | add),
+    required: ["field"],
+    additionalProperties: false
+  }
+
+# What a field a connected app reads was filled with is one of five shapes, told apart by its kind, and
+# a kind added later has members of its own. The generator would write an enum that tries each shape
+# in turn, whatever the kind says, and reads none of another kind. So the SDK writes the type itself,
+# in XipSignFilledValue.swift, which .openapi-generator-ignore keeps the generator from writing: each of
+# the five kinds is read by its own members alone, and any other with the members it came with. The
+# step refuses a document whose shapes aren't the ones that file reads. What is left here of the
+# schema names the type of the one member that is an object, a mark's signer.
+| .components.schemas.SigningRequest.properties.filled.items.properties.value as $value
+| [$value.oneOf[]?] as $shapes
+| if ($value | keys) != ["oneOf"]
+    or ($shapes | length) != 5
+    or [$shapes[] | select(.type != "object" or .additionalProperties != false or (.required | sort) != (.properties | keys)
+        or .properties.kind != {"type": "string", "const": .properties.kind.const} or (.properties.kind.const | type) != "string")] != []
+    or ([$shapes[] | {(.properties.kind.const): (.properties | del(.kind) | map_values(.type))}] | add) != {
+      "checkbox": {"checked": "boolean"},
+      "day": {"day": "string"},
+      "file": {"name": "string"},
+      "mark": {"mark_sha256": "string", "signer": "object"},
+      "text": {"text": "string"}
+    }
+    or [$shapes[].properties.signer // empty | [.required, (.properties | map_values(.type))]] != [[["name"], {"name": "string"}]]
+  then error("openapi.json's filled values aren't the shapes XipSignFilledValue.swift reads: see how the SDK should read them before generating it")
+  else . end
+| .components.schemas.SigningRequest.properties.filled.items.properties.value = {
+    type: "object",
+    properties: {kind: {type: "string"}, signer: ($shapes[].properties.signer // empty)},
+    required: ["kind"]
+  }
+
+# A day with no time would be typed by the generator as a Date, an instant, which the reader of a time
+# reads no bare day into. The one day the answers hold is a filled value's, which
+# XipSignFilledValue.swift reads as the text it is written as: the step refuses any other.
+| if [.components.schemas | .. | objects | select(.format? == "date")] != [] then
+    error("openapi.json holds a day with no time in a schema the generator writes: see how the SDK should read it before generating it")
+  else . end
 
 # What is left of a oneOf or an anyOf says a member may be null.
 | if [.components.schemas | .. | objects | select(has("allOf") or has("oneOf"))] != []
@@ -149,15 +233,16 @@ def named($document): . as $ref | $document | getpath($ref | ltrimstr("#/") | sp
 
 # An address an answer holds is its own credential, which reads or opens what it names with no key:
 # SealedCopyDownload's url reads the sealed copy, SigningSession's embed_url opens the signing page
-# as its signer and DraftCreated's prepare_url opens the draft. XipSignPrinted.swift has the three
-# types print it as *, so the step refuses a document whose answers hold an address anywhere else.
+# as its signer, DraftCreated's prepare_url opens the draft and a signing request's document's link
+# reads that document. XipSignPrinted.swift has the four types print it as *, so the step refuses a
+# document whose answers hold an address anywhere else.
 | [.components.schemas | to_entries[]
     | select("#/components/schemas/\(.key)" as $ref | $answered | index($ref) != null)
     | .key as $name
     | .value | paths(objects | .format? == "uri") | "\($name).\(map(tostring) | join("."))"]
   as $addresses
-| if ($addresses | sort) != ["DraftCreated.properties.prepare_url.anyOf.0", "SealedCopyDownload.properties.url", "SigningSession.properties.embed_url.anyOf.0"] then
-    error("openapi.json's answers hold an address other than the sealed copy's, the signing session's and the draft's: see which are credentials before generating it")
+| if ($addresses | sort) != ["DraftCreated.properties.prepare_url.anyOf.0", "SealedCopyDownload.properties.url", "SigningRequest.properties.documents.items.properties.link.properties.url", "SigningSession.properties.embed_url.anyOf.0"] then
+    error("openapi.json's answers hold an address other than the sealed copy's, the signing session's, the draft's and a signing request's document's: see which are credentials before generating it")
   else . end
 
 # An answer may gain a value of a set within its version, which the SDK reads rather than refuses:

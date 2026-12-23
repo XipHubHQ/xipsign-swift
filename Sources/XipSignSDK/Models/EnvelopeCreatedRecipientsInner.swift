@@ -7,13 +7,15 @@ public struct EnvelopeCreatedRecipientsInner: Sendable, Codable, ParameterConver
     public private(set) var name: String
     public private(set) var email: String
     public private(set) var role: String
+    public private(set) var hostEmail: String?
 
-    public init(id: String, order: Int64, name: String, email: String, role: String) {
+    public init(id: String, order: Int64, name: String, email: String, role: String, hostEmail: String?) {
         self.id = id
         self.order = order
         self.name = name
         self.email = email
         self.role = role
+        self.hostEmail = hostEmail
     }
 
     public enum CodingKeys: String, CodingKey, CaseIterable {
@@ -22,6 +24,7 @@ public struct EnvelopeCreatedRecipientsInner: Sendable, Codable, ParameterConver
         case name
         case email
         case role
+        case hostEmail = "host_email"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -31,6 +34,7 @@ public struct EnvelopeCreatedRecipientsInner: Sendable, Codable, ParameterConver
         try container.encode(name, forKey: .name)
         try container.encode(email, forKey: .email)
         try container.encode(role, forKey: .role)
+        try container.encode(hostEmail, forKey: .hostEmail)
     }
 }
 

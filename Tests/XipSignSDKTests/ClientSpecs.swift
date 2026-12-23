@@ -152,6 +152,8 @@ extension Specs {
     }
 
     @Test func aCallMayTakeTheDefaultSecondsUnlessTheClientIsGivenItsOwn() throws {
+        // Longer than the 115 the API may take over a file it turns into a PDF.
+        #expect(XipSignClient.timeoutSeconds == 120)
         let session = try XipSignClient(apiKey: Answers.key).configuration.session.configuration
         #expect(session.timeoutIntervalForRequest == XipSignClient.timeoutSeconds)
         #expect(session.timeoutIntervalForResource == XipSignClient.timeoutSeconds)
@@ -325,6 +327,19 @@ extension Specs {
         #expect(!String(reflecting: dropped as NSError).contains(Answers.key))
         // The stand-in was sent the key, so there was one to leave behind.
         #expect(StandIn.seen.first?.header("Authorization") == "Bearer " + Answers.key)
+    }
+
+    // A connected app's access token is the client's one credential, as a key is: it goes to the API as
+    // a bearer token, and neither a failed call nor a printed client holds it.
+    @Test func aConnectedAppsTokenIsSentAsAKeyIsAndIsLeftBehindAsAKeyIs() async throws {
+        StandIn.begin(.failing(.networkConnectionLost))
+        let client = try Specs.client(key: Answers.token)
+        let failure = await Specs.failure { try await client.getConnection() }
+        #expect(StandIn.seen.map { $0.header("Authorization") } == ["Bearer " + Answers.token])
+        #expect(failure != nil)
+        #expect(!Specs.dumped(failure as Any).contains(Answers.token))
+        #expect(!Specs.dumped(client).contains(Answers.token))
+        #expect(!String(reflecting: client).contains(Answers.token))
     }
 
     @Test func whatTheSystemsErrorCarriesStaysBehind() throws {

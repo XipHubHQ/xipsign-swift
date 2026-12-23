@@ -211,7 +211,7 @@ final class XipSignRequestBuilder<T: Decodable>: URLSessionDecodableRequestBuild
     }
 }
 
-/// A request whose answer is no model.
+/// A request whose answer is no model, as removing a webhook: the API answers it 204 with no body.
 final class XipSignPlainRequestBuilder<T>: URLSessionRequestBuilder<T>, @unchecked Sendable {
     override func createURLSession() -> URLSessionProtocol {
         own(apiConfiguration).session
@@ -223,6 +223,17 @@ final class XipSignPlainRequestBuilder<T>: URLSessionRequestBuilder<T>, @uncheck
     ) -> RequestTask {
         let deadline = Deadline(of: self)
         defer { deadline.start() }
-        return super.execute { completion(deadline.ended($0)) }
+        return super.execute { completion(only204(deadline.ended($0))) }
     }
+}
+
+/// The result of a call with no body to read, which only the API's 204 is a success of: any other
+/// success, such as a gateway's page, isn't its answer.
+private func only204<T>(
+    _ result: Swift.Result<Response<T>, ErrorResponse>
+) -> Swift.Result<Response<T>, ErrorResponse> {
+    guard case let .success(response) = result, response.statusCode != 204 else {
+        return result
+    }
+    return .failure(.error(response.statusCode, nil, nil, XipSignError.unreadableAnswer))
 }
