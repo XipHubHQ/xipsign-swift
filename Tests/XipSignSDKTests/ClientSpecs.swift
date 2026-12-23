@@ -173,10 +173,7 @@ extension Specs {
         ])
     }
 
-    @Test func theKeyGoesToTheClientsAddressAndToNoOther() throws {
-        let client = try Specs.client()
-        let signer = XipSignSigner(key: Answers.key, base: ApiVersion.origin)
-        let builder = XipSignAPI.getEnvelopeWithRequestBuilder(id: Answers.id, apiConfiguration: client.configuration)
+    @Test func theKeyOrTheTokenGoesToTheClientsAddressAndToNoOther() throws {
         let addresses = [
             "\(ApiVersion.origin)/envelopes/\(Answers.id)",
             "\(ApiVersion.origin).example.com/envelopes/\(Answers.id)",
@@ -184,19 +181,24 @@ extension Specs {
             "https://example.com/envelopes/\(Answers.id)",
             "http://api.xipsign.com/envelopes/\(Answers.id)",
         ]
-        var authorizations: [String?] = []
-        for address in addresses {
-            signer.intercept(
-                urlRequest: URLRequest(url: try #require(URL(string: address))),
-                urlSession: client.configuration.session,
-                requestBuilder: builder
-            ) { result in
-                if case let .success(request) = result {
-                    authorizations.append(request.value(forHTTPHeaderField: "Authorization"))
+        for credential in [Answers.key, Answers.token] {
+            let client = try Specs.client(key: credential)
+            let signer = XipSignSigner(key: credential, base: ApiVersion.origin)
+            let builder = XipSignAPI.getEnvelopeWithRequestBuilder(id: Answers.id, apiConfiguration: client.configuration)
+            var authorizations: [String?] = []
+            for address in addresses {
+                signer.intercept(
+                    urlRequest: URLRequest(url: try #require(URL(string: address))),
+                    urlSession: client.configuration.session,
+                    requestBuilder: builder
+                ) { result in
+                    if case let .success(request) = result {
+                        authorizations.append(request.value(forHTTPHeaderField: "Authorization"))
+                    }
                 }
             }
+            #expect(authorizations == ["Bearer " + credential, nil, nil, nil, nil])
         }
-        #expect(authorizations == ["Bearer " + Answers.key, nil, nil, nil, nil])
     }
 
     // Asked through the delegate's protocol, as a session asks: a method the protocol doesn't take

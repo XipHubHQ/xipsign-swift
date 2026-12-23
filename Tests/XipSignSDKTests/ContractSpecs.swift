@@ -133,7 +133,7 @@ extension Specs {
     @Test func anApproverAHostAndTheNewFieldsAreSentByTheDocumentsNames() async throws {
         let envelope = CreateEnvelope(
             title: "t",
-            documents: [CreateEnvelopeDocumentsInner(name: "n.pdf", contentType: .applicationSlashPdf, contentBase64: "")],
+            documents: [CreateEnvelopeDocumentsInner(name: "n.pdf", contentType: .applicationSlashPdf, contentBase64: "JVBERi0xLjcK")],
             recipients: [
                 CreateEnvelopeRecipientsInner(name: "a", email: "a@example.com", role: .approver),
                 CreateEnvelopeRecipientsInner(name: "s", email: "s@example.com", hostEmail: "h@example.com"),
@@ -145,11 +145,11 @@ extension Specs {
                     shownWhen: CreateEnvelopeFieldsInnerShownWhen(field: 1, checked: true), label: "Your photo ID"
                 ),
             ],
-            expiresAt: Date(timeIntervalSince1970: 1_796_838_131)
+            expiresAt: Date(timeIntervalSinceNow: 14 * 86_400)
         )
         let expected = #"""
             {"title":"t","routing":"in_order",
-             "documents":[{"name":"n.pdf","content_type":"application/pdf","content_base64":""}],
+             "documents":[{"name":"n.pdf","content_type":"application/pdf","content_base64":"JVBERi0xLjcK"}],
              "recipients":[{"name":"a","email":"a@example.com","role":"approver"},
                            {"name":"s","email":"s@example.com","role":"signer","host_email":"h@example.com"}],
              "fields":[{"kind":"checkbox","recipient":2,"document":1,"page":1,"x":1,"y":2,"width":3,"height":4},
@@ -168,7 +168,7 @@ extension Specs {
             recipients: [
                 CreateEnvelopeFromTemplateRecipientsInner(name: "s", email: "s@example.com", hostEmail: "h@example.com"),
             ],
-            expiresAt: Date(timeIntervalSince1970: 1_796_838_131)
+            expiresAt: Date(timeIntervalSinceNow: 14 * 86_400)
         )
         let expected = #"""
             {"title":"t","recipients":[{"name":"s","email":"s@example.com","host_email":"h@example.com"}]}
@@ -184,14 +184,14 @@ extension Specs {
     @Test func aSigningsEntriesAreSentByTheDocumentsNames() async throws {
         let signing = SignSigningRequest(
             fields: [
-                SignSigningRequestFieldsInner(field: "f1", text: "Jordan Reyes"),
-                SignSigningRequestFieldsInner(field: "f2", checked: false),
+                SignSigningRequestFieldsInner(field: "01J00000000000000000000001", text: "Jordan Reyes"),
+                SignSigningRequestFieldsInner(field: "01J00000000000000000000002", checked: false),
             ],
             timeZone: "America/New_York",
             reference: "task-81"
         )
         let expected = #"""
-            {"fields":[{"field":"f1","text":"Jordan Reyes"},{"field":"f2","checked":false}],
+            {"fields":[{"field":"01J00000000000000000000001","text":"Jordan Reyes"},{"field":"01J00000000000000000000002","checked":false}],
              "time_zone":"America/New_York","reference":"task-81"}
             """#
         let sent = try await Self.sentBody {
@@ -202,7 +202,7 @@ extension Specs {
 
     @Test func aWebhookCanAskForEveryEventOfTheDocument() async throws {
         #expect(CreateWebhook.Events.allCases.map(\.rawValue).sorted() == Document.webhookTypes)
-        let webhook = CreateWebhook(url: "https://hooks.example.com/xipsign", events: [.recipientPeriodApproved, .recipientPeriodHandedOff])
+        let webhook = CreateWebhook(url: "https://hooks.example.com/xipsign", events: [.recipientApproved, .recipientHandedOff])
         let expected = #"""
             {"url":"https://hooks.example.com/xipsign","events":["recipient.approved","recipient.handed_off"]}
             """#

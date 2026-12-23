@@ -145,7 +145,7 @@ struct WebhookSpecs {
     )
     func aRecipientsEventNamesItsRecipient(type: String) throws {
         let event = try Self.taken(Document.webhookExample(type))
-        let recipient = try #require(event.data.recipientId)
+        let recipient = try #require(event.recipientId)
         #expect(event.data.recipients.contains { $0.id == recipient })
     }
 
@@ -155,7 +155,7 @@ struct WebhookSpecs {
     )
     func anEnvelopesEventNamesNoRecipient(type: String) throws {
         let event = try Self.taken(Document.webhookExample(type))
-        #expect(event.data.recipientId == nil)
+        #expect(event.recipientId == nil)
     }
 
     // An event of a type added later, with a role, a status and members this SDK knows none of, is taken.

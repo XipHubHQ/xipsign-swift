@@ -3,13 +3,13 @@ import Foundation
 public struct CreateWebhook: Sendable, Codable, ParameterConvertible, Hashable {
 
     public enum Events: String, Sendable, Codable, CaseIterable {
-        case envelopePeriodCompleted = "envelope.completed"
-        case envelopePeriodDeclined = "envelope.declined"
-        case envelopePeriodExpired = "envelope.expired"
-        case envelopePeriodVoided = "envelope.voided"
-        case recipientPeriodSigned = "recipient.signed"
-        case recipientPeriodApproved = "recipient.approved"
-        case recipientPeriodHandedOff = "recipient.handed_off"
+        case envelopeCompleted = "envelope.completed"
+        case envelopeDeclined = "envelope.declined"
+        case envelopeExpired = "envelope.expired"
+        case envelopeVoided = "envelope.voided"
+        case recipientSigned = "recipient.signed"
+        case recipientApproved = "recipient.approved"
+        case recipientHandedOff = "recipient.handed_off"
     }
     /** A webhook takes an https address on port 443 whose host resolves only to public addresses. */
     public private(set) var url: String

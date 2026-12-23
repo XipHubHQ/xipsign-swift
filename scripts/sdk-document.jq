@@ -259,6 +259,11 @@ def named($document): . as $ref | $document | getpath($ref | ltrimstr("#/") | sp
         | if type == "object" and .additionalProperties? == false then del(.additionalProperties) else . end)
     else . end)
 
+# The generator would name each event's case with its dot spelled out, as recipientPeriodSigned, so
+# each is given the name of its words: recipient.handed_off is recipientHandedOff.
+| .components.schemas.CreateWebhook.properties.events.items |= (. + {"x-enum-varnames": (.enum | map(
+    [splits("[._]")] | .[0] + (.[1:] | map((.[:1] | ascii_upcase) + .[1:]) | join(""))))})
+
 # The generator drops the description of a nullable member and keeps that of the schema inside it,
 # so the description moves in. A nullable member is one the document writes as anyOf a schema and
 # null.
