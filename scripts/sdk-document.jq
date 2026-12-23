@@ -90,8 +90,8 @@ def named($document): . as $ref | $document | getpath($ref | ltrimstr("#/") | sp
       + {description: "The recipient a recipient.signed, recipient.approved or recipient.handed_off event is about: nil in every other event and in an answer of a call."}
   else . end
 
-# Every answer is JSON, none is a redirect, and a call with no body to read answers 204, which
-# XipSignPlainRequestBuilder takes alone as its success: the generated calls read nothing else as an
+# Every answer is JSON, none is a redirect, and a call with no body to read has 204 as its one
+# success, which XipSignPlainRequestBuilder takes alone: the generated calls read nothing else as an
 # answer.
 | if [.paths[][] | objects | .responses[] | select(has("content")) | .content | keys[] | select(. != "application/json")] != []
     or [.paths[][] | objects | .responses | keys[] | select(startswith("3"))] != []
@@ -99,7 +99,8 @@ def named($document): . as $ref | $document | getpath($ref | ltrimstr("#/") | sp
   else . end
 | if [.paths[][] | objects | .responses | to_entries[]
       | select((.key | startswith("2")) and (.value | has("content")) == (.key == "204"))] != []
-  then error("openapi.json answers a call with no body by a status other than 204, or a 204 with a body: see what XipSignPlainRequestBuilder should take as a success before generating it")
+    or [.paths[][] | objects | .responses | keys | map(select(startswith("2"))) | select(index("204") != null and length > 1)] != []
+  then error("openapi.json answers a call with no body by a status other than 204, a 204 with a body, or a 204 beside another success: see what XipSignPlainRequestBuilder should take as a success before generating it")
   else . end
 
 # A date-time a call takes in its query would be written by Swift's Date in a form of its own: none
