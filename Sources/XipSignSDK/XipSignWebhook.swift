@@ -172,3 +172,9 @@ private func base64Bytes(_ text: ArraySlice<UInt8>) -> Data? {
     }
     return Data(base64Encoded: Data(text))
 }
+
+extension WebhookEvent {
+    /// The recipient a recipient.signed, recipient.approved or recipient.handed_off event is about:
+    /// nil in every other event.
+    public var recipientId: String? { data.recipientId }
+}

@@ -133,6 +133,65 @@ struct WebhookSpecs {
         }
     }
 
+    @Test("Each event the document sends a webhook is taken", arguments: Document.webhookTypes)
+    func eachEventOfTheDocumentIsTaken(type: String) throws {
+        let event = try Self.taken(Document.webhookExample(type))
+        #expect(event.type == type)
+    }
+
+    @Test(
+        "A recipient's event names the recipient it is about",
+        arguments: ["recipient.signed", "recipient.approved", "recipient.handed_off"]
+    )
+    func aRecipientsEventNamesItsRecipient(type: String) throws {
+        let event = try Self.taken(Document.webhookExample(type))
+        let recipient = try #require(event.recipientId)
+        #expect(event.data.recipients.contains { $0.id == recipient })
+    }
+
+    @Test(
+        "An envelope's event names no recipient",
+        arguments: ["envelope.completed", "envelope.declined", "envelope.expired", "envelope.voided"]
+    )
+    func anEnvelopesEventNamesNoRecipient(type: String) throws {
+        let event = try Self.taken(Document.webhookExample(type))
+        #expect(event.recipientId == nil)
+    }
+
+    // An event of a type added later, with a role, a status and members this SDK knows none of, is taken.
+    @Test func anEventAddedLaterIsTaken() throws {
+        let example = try JSONSerialization.jsonObject(with: Document.webhookExample("recipient.signed"))
+        var event = try #require(example as? [String: Any])
+        var data = try #require(event["data"] as? [String: Any])
+        var recipients = try #require(data["recipients"] as? [[String: Any]])
+        recipients[0]["role"] = "witness"
+        recipients[0]["status"] = "watching"
+        recipients[0]["seat"] = 2
+        data["recipients"] = recipients
+        data["status"] = "archived"
+        event["data"] = data
+        event["type"] = "recipient.watched"
+        event["livemode"] = false
+
+        let taken = try Self.taken(try JSONSerialization.data(withJSONObject: event))
+        #expect(taken.type == "recipient.watched")
+        #expect(taken.data.status == "archived")
+        #expect(taken.data.recipients.first?.role == "witness")
+        #expect(taken.data.recipients.first?.status == "watching")
+    }
+
+    /// The event the check takes from a body signed under a taken case's secret, at its instant.
+    private static func taken(_ body: Data) throws -> WebhookEvent {
+        let given = try #require(WebhookCase.all.first { $0.reason == nil && $0.toleranceSeconds == nil })
+        return try verifyWebhook(
+            at: Date(timeIntervalSince1970: TimeInterval(given.now)),
+            body: body,
+            headers: try headers(signing: body, as: given),
+            secrets: given.secrets,
+            toleranceSeconds: webhookToleranceSeconds
+        )
+    }
+
     /// A case's headers, its signature made again for `body` under its first secret, as XipSign signs a
     /// request: the base64 HMAC-SHA256 of its webhook-id, a dot, its webhook-timestamp, a dot and the body.
     private static func headers(signing body: Data, as given: WebhookCase) throws -> [String: String] {

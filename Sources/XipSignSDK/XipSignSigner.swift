@@ -3,14 +3,14 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Puts the API key on each request to the API's address, and on no other, as the last thing before
-/// the request is sent, so that nothing above it holds the key. The generated settings hold it as
-/// their interceptor.
+/// Puts the client's API key, or a connected app's access token, on each request to the API's
+/// address, and on no other, as the last thing before the request is sent, so that nothing above it
+/// holds it. The generated settings hold it as their interceptor.
 struct XipSignSigner: OpenAPIInterceptor {
     private let base: String
 
-    /// The one place the API key is kept: inside the function that puts it on a request. No field
-    /// holds it, so a dump of a client's fields, the private ones too, finds no key.
+    /// The one place the key or token is kept: inside the function that puts it on a request. No field
+    /// holds it, so a dump of a client's fields, the private ones too, finds none.
     private let authorize: @Sendable (inout URLRequest) -> Void
 
     init(key: String, base: String) {

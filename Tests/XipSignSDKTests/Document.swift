@@ -8,6 +8,9 @@ struct OfferedOperation: Sendable {
     let id: String
     let method: String
     let path: String
+    /// What the specs send it with: an API key, or, where the operation takes no key, a connected app's
+    /// access token.
+    let credential: String
     /// Each query parameter's name, with the values it takes where the document names them.
     let query: [String: [String]]
     /// Whether it takes an Idempotency-Key.
@@ -45,7 +48,7 @@ struct OfferedOperation: Sendable {
             }
         }
         let headers: [(String, String?)] = [
-            ("Authorization", "Bearer " + Answers.key),
+            ("Authorization", "Bearer " + credential),
             ("Xip-Version", Document.version),
             ("Idempotency-Key", idempotent ? Answers.once : nil),
             ("Content-Type", request.isEmpty ? nil : "application/json"),
@@ -75,7 +78,20 @@ enum Document {
         (read()["servers"] as? [[String: Any]])?.first?["url"] as? String ?? ""
     }
 
-    /// Each operation the SDK offers: every one the API key is taken by.
+    /// Each event the document sends a webhook, by its type.
+    static var webhookTypes: [String] {
+        (read()["webhooks"] as? [String: Any] ?? [:]).keys.sorted()
+    }
+
+    /// The document's example of the event of a type, or nothing where it sends none.
+    static func webhookExample(_ type: String) -> Data {
+        let webhook = (read()["webhooks"] as? [String: Any])?[type] as? [String: Any]
+        let body = (webhook?["post"] as? [String: Any])?["requestBody"] as? [String: Any]
+        let content = (body?["content"] as? [String: Any])?["application/json"] as? [String: Any]
+        return written(content?["example"])
+    }
+
+    /// Each operation the SDK offers: every one an API key or a connected app's access token is taken by.
     static var offered: [OfferedOperation] {
         let document = read()
         let paths = document["paths"] as? [String: [String: Any]] ?? [:]
@@ -86,10 +102,14 @@ enum Document {
                     continue
                 }
                 let security = (operation["security"] ?? document["security"]) as? [[String: Any]] ?? []
-                if security.map({ $0.keys.sorted() }) != [["bearerAuth"]] {
+                let schemes = security.map { $0.keys.sorted() }
+                if schemes != [["bearerAuth"]] && schemes != [["appToken"]] {
                     continue
                 }
-                operations.append(read(operation, id: id, method: method, path: path, in: document))
+                let credential = schemes == [["appToken"]] ? Answers.token : Answers.key
+                operations.append(
+                    read(operation, id: id, method: method, path: path, credential: credential, in: document)
+                )
             }
         }
         return operations.sorted { $0.id < $1.id }
@@ -284,6 +304,7 @@ enum Document {
         id: String,
         method: String,
         path: String,
+        credential: String,
         in document: [String: Any]
     ) -> OfferedOperation {
         var query: [String: [String]] = [:]
@@ -315,6 +336,7 @@ enum Document {
             id: id,
             method: method.uppercased(),
             path: path,
+            credential: credential,
             query: query,
             idempotent: idempotent,
             request: request,

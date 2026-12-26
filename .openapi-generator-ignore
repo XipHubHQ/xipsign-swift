@@ -11,3 +11,6 @@ project.yml
 git_push.sh
 docs/**
 Tests/**
+# What a field of a signing request was filled with is the SDK's own, XipSignFilledValue.swift, since it
+# is read by its kind (scripts/sdk-document.jq).
+Sources/XipSignSDK/Models/SigningRequestFilledInnerValue.swift

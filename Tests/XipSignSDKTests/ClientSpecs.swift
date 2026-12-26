@@ -152,6 +152,8 @@ extension Specs {
     }
 
     @Test func aCallMayTakeTheDefaultSecondsUnlessTheClientIsGivenItsOwn() throws {
+        // Longer than the 115 the API may take over a file it turns into a PDF.
+        #expect(XipSignClient.timeoutSeconds == 120)
         let session = try XipSignClient(apiKey: Answers.key).configuration.session.configuration
         #expect(session.timeoutIntervalForRequest == XipSignClient.timeoutSeconds)
         #expect(session.timeoutIntervalForResource == XipSignClient.timeoutSeconds)
@@ -171,10 +173,7 @@ extension Specs {
         ])
     }
 
-    @Test func theKeyGoesToTheClientsAddressAndToNoOther() throws {
-        let client = try Specs.client()
-        let signer = XipSignSigner(key: Answers.key, base: ApiVersion.origin)
-        let builder = XipSignAPI.getEnvelopeWithRequestBuilder(id: Answers.id, apiConfiguration: client.configuration)
+    @Test func theKeyOrTheTokenGoesToTheClientsAddressAndToNoOther() throws {
         let addresses = [
             "\(ApiVersion.origin)/envelopes/\(Answers.id)",
             "\(ApiVersion.origin).example.com/envelopes/\(Answers.id)",
@@ -182,19 +181,24 @@ extension Specs {
             "https://example.com/envelopes/\(Answers.id)",
             "http://api.xipsign.com/envelopes/\(Answers.id)",
         ]
-        var authorizations: [String?] = []
-        for address in addresses {
-            signer.intercept(
-                urlRequest: URLRequest(url: try #require(URL(string: address))),
-                urlSession: client.configuration.session,
-                requestBuilder: builder
-            ) { result in
-                if case let .success(request) = result {
-                    authorizations.append(request.value(forHTTPHeaderField: "Authorization"))
+        for credential in [Answers.key, Answers.token] {
+            let client = try Specs.client(key: credential)
+            let signer = XipSignSigner(key: credential, base: ApiVersion.origin)
+            let builder = XipSignAPI.getEnvelopeWithRequestBuilder(id: Answers.id, apiConfiguration: client.configuration)
+            var authorizations: [String?] = []
+            for address in addresses {
+                signer.intercept(
+                    urlRequest: URLRequest(url: try #require(URL(string: address))),
+                    urlSession: client.configuration.session,
+                    requestBuilder: builder
+                ) { result in
+                    if case let .success(request) = result {
+                        authorizations.append(request.value(forHTTPHeaderField: "Authorization"))
+                    }
                 }
             }
+            #expect(authorizations == ["Bearer " + credential, nil, nil, nil, nil])
         }
-        #expect(authorizations == ["Bearer " + Answers.key, nil, nil, nil, nil])
     }
 
     // Asked through the delegate's protocol, as a session asks: a method the protocol doesn't take
@@ -325,6 +329,19 @@ extension Specs {
         #expect(!String(reflecting: dropped as NSError).contains(Answers.key))
         // The stand-in was sent the key, so there was one to leave behind.
         #expect(StandIn.seen.first?.header("Authorization") == "Bearer " + Answers.key)
+    }
+
+    // A connected app's access token is the client's one credential, as a key is: it goes to the API as
+    // a bearer token, and neither a failed call nor a printed client holds it.
+    @Test func aConnectedAppsTokenIsSentAsAKeyIsAndIsLeftBehindAsAKeyIs() async throws {
+        StandIn.begin(.failing(.networkConnectionLost))
+        let client = try Specs.client(key: Answers.token)
+        let failure = await Specs.failure { try await client.getConnection() }
+        #expect(StandIn.seen.map { $0.header("Authorization") } == ["Bearer " + Answers.token])
+        #expect(failure != nil)
+        #expect(!Specs.dumped(failure as Any).contains(Answers.token))
+        #expect(!Specs.dumped(client).contains(Answers.token))
+        #expect(!String(reflecting: client).contains(Answers.token))
     }
 
     @Test func whatTheSystemsErrorCarriesStaysBehind() throws {

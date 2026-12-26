@@ -12,8 +12,10 @@ public struct Envelope: Sendable, Codable, ParameterConvertible, Hashable {
     public private(set) var expiresAt: Date
     public private(set) var documents: [EnvelopeDocumentsInner]
     public private(set) var recipients: [EnvelopeRecipientsInner]
+    /** The recipient a recipient.signed, recipient.approved or recipient.handed_off event is about: nil in every other event and in an answer of a call. */
+    public private(set) var recipientId: String?
 
-    public init(id: String, title: String, status: String, sealFailure: EnvelopeSealFailure?, sealedCopy: EnvelopeSealedCopy?, routing: String, createdAt: Date, expiresAt: Date, documents: [EnvelopeDocumentsInner], recipients: [EnvelopeRecipientsInner]) {
+    public init(id: String, title: String, status: String, sealFailure: EnvelopeSealFailure?, sealedCopy: EnvelopeSealedCopy?, routing: String, createdAt: Date, expiresAt: Date, documents: [EnvelopeDocumentsInner], recipients: [EnvelopeRecipientsInner], recipientId: String? = nil) {
         self.id = id
         self.title = title
         self.status = status
@@ -24,6 +26,7 @@ public struct Envelope: Sendable, Codable, ParameterConvertible, Hashable {
         self.expiresAt = expiresAt
         self.documents = documents
         self.recipients = recipients
+        self.recipientId = recipientId
     }
 
     public enum CodingKeys: String, CodingKey, CaseIterable {
@@ -37,6 +40,7 @@ public struct Envelope: Sendable, Codable, ParameterConvertible, Hashable {
         case expiresAt = "expires_at"
         case documents
         case recipients
+        case recipientId = "recipient_id"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -51,6 +55,7 @@ public struct Envelope: Sendable, Codable, ParameterConvertible, Hashable {
         try container.encode(expiresAt, forKey: .expiresAt)
         try container.encode(documents, forKey: .documents)
         try container.encode(recipients, forKey: .recipients)
+        try container.encodeIfPresent(recipientId, forKey: .recipientId)
     }
 }
 
